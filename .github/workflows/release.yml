@@ -78,7 +78,11 @@ jobs:
       - name: Outil de paquetage
         run: cargo install tauri-cli --version "^2" --locked
       - name: Paquet (Apple Silicon + Intel)
-        run: cargo tauri build --target universal-apple-darwin --bundles dmg
+        run: |
+          # Tauri veut tous les programmes du projet (dont orbit-cli) pour les deux architectures
+          cargo build --release --bins --target aarch64-apple-darwin
+          cargo build --release --bins --target x86_64-apple-darwin
+          cargo tauri build --target universal-apple-darwin --bundles dmg
       - name: Fichiers
         run: |
           mkdir out
