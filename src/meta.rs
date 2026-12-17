@@ -539,8 +539,10 @@ mod tests {
 
     #[test]
     fn devine_le_titre_depuis_le_dossier() {
-        assert_eq!(guess_title("D:\\Jeux\\HollowKnight_portable\\game.exe"), "Hollow Knight");
-        assert_eq!(guess_title("D:\\Jeux\\Celeste\\Celeste.exe"), "Celeste");
+        // Chemins construits avec le séparateur du système (le test tourne aussi sous Linux et macOS)
+        let path = |parts: &[&str]| parts.join(std::path::MAIN_SEPARATOR_STR);
+        assert_eq!(guess_title(&path(&["D:", "Jeux", "HollowKnight_portable", "game.exe"])), "Hollow Knight");
+        assert_eq!(guess_title(&path(&["D:", "Jeux", "Celeste", "Celeste.exe"])), "Celeste");
     }
 
     #[test]
