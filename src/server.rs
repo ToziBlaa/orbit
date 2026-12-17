@@ -22,6 +22,7 @@ enum Resp {
 pub fn start(app: Arc<App>, port: u16) -> Result<String, String> {
     let server = Server::http(("127.0.0.1", port)).map_err(|e| e.to_string())?;
     let addr = server.server_addr().to_ip().ok_or("adresse introuvable")?;
+    app.auto_update_once();
     std::thread::spawn(move || {
         for req in server.incoming_requests() {
             let app = app.clone();
@@ -109,25 +110,71 @@ fn art_file(path: &str) -> Resp {
     }
 }
 
-/// Contenu d'un dossier : sous-dossiers et exécutables, pour choisir un jeu à la manette.
+/// Vrai pour un fichier qu'on peut choisir comme jeu : .exe, et sous Linux/macOS les programmes
+/// (droit d'exécution), AppImage, scripts et paquets .app.
+fn is_launchable(path: &std::path::Path, name: &str, is_dir: bool) -> bool {
+    let lower = name.to_lowercase();
+    if is_dir {
+        return cfg!(target_os = "macos") && lower.ends_with(".app");
+    }
+    if lower.ends_with(".exe") {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if lower.ends_with(".appimage") || lower.ends_with(".sh") {
+            return true;
+        }
+        return path.metadata().map_or(false, |m| m.permissions().mode() & 0o111 != 0) && !lower.contains('.');
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// Points de départ du navigateur de fichiers.
+fn fs_roots() -> Vec<Value> {
+    let mut entries = Vec::new();
+    let mut add = |label: &str, p: &std::path::Path| {
+        if p.is_dir() {
+            entries.push(json!({ "name": label, "path": p.to_string_lossy(), "kind": "dir" }));
+        }
+    };
+    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).ok().map(std::path::PathBuf::from);
+    if let Some(home) = &home {
+        add("Dossier personnel", home);
+        for (label, sub) in [("Bureau", "Desktop"), ("Téléchargements", "Downloads"), ("Jeux", "Games")] {
+            add(label, &home.join(sub));
+        }
+    }
+    #[cfg(windows)]
+    for c in 'A'..='Z' {
+        let p = format!("{c}:\\");
+        add(&format!("Disque {c}:"), std::path::Path::new(&p));
+    }
+    #[cfg(not(windows))]
+    {
+        add("Système de fichiers", std::path::Path::new("/"));
+        if cfg!(target_os = "macos") {
+            add("Applications", std::path::Path::new("/Applications"));
+            add("Volumes", std::path::Path::new("/Volumes"));
+        } else {
+            let user = std::env::var("USER").unwrap_or_default();
+            for base in [format!("/media/{user}"), format!("/run/media/{user}"), "/mnt".to_string()] {
+                add(&format!("Disques ({base})"), std::path::Path::new(&base));
+            }
+        }
+    }
+    entries
+}
+
+/// Contenu d'un dossier : sous-dossiers et programmes, pour choisir un jeu à la manette.
 fn list_fs(path: &str) -> Value {
     if path.is_empty() {
-        let mut entries = Vec::new();
-        if let Ok(home) = std::env::var("USERPROFILE") {
-            for (label, sub) in [("Bureau", "Desktop"), ("Téléchargements", "Downloads")] {
-                let p = std::path::Path::new(&home).join(sub);
-                if p.is_dir() {
-                    entries.push(json!({ "name": label, "path": p.to_string_lossy(), "kind": "dir" }));
-                }
-            }
-        }
-        for c in 'A'..='Z' {
-            let p = format!("{c}:\\");
-            if std::path::Path::new(&p).exists() {
-                entries.push(json!({ "name": format!("Disque {c}:"), "path": p, "kind": "dir" }));
-            }
-        }
-        return json!({ "path": "", "parent": null, "entries": entries });
+        return json!({ "path": "", "parent": null, "entries": fs_roots() });
     }
     let dir = std::path::Path::new(path);
     let mut dirs = Vec::new();
@@ -139,11 +186,13 @@ fn list_fs(path: &str) -> Value {
                 continue;
             }
             let p = e.path();
-            let ft = e.file_type();
-            if ft.map(|t| t.is_dir()).unwrap_or(false) {
-                dirs.push(json!({ "name": name, "path": p.to_string_lossy(), "kind": "dir" }));
-            } else if name.to_lowercase().ends_with(".exe") {
+            let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false) || (e.file_type().map(|t| t.is_symlink()).unwrap_or(false) && p.is_dir());
+            if is_launchable(&p, &name, is_dir) {
                 files.push(json!({ "name": name, "path": p.to_string_lossy(), "kind": "exe" }));
+            } else if is_dir {
+                dirs.push(json!({ "name": name, "path": p.to_string_lossy(), "kind": "dir" }));
+            } else {
+                continue;
             }
         }
     }
@@ -151,7 +200,7 @@ fn list_fs(path: &str) -> Value {
     dirs.sort_by(by_name);
     files.sort_by(by_name);
     dirs.extend(files);
-    // Au-dessus d'une racine de disque, on revient à la liste des disques
+    // Au-dessus d'une racine (disque, ou "/"), on revient à la liste des points de départ
     let parent = match dir.parent() {
         Some(p) if !p.as_os_str().is_empty() => p.to_string_lossy().to_string(),
         _ => String::new(),
@@ -219,7 +268,7 @@ fn route(app: &Arc<App>, method: &Method, path: &str, query: &str, body: &str) -
         }
         "/api/inspect" => {
             let path = s("path");
-            if !std::path::Path::new(&path).is_file() {
+            if !std::path::Path::new(&path).exists() {
                 return err("ce fichier n'existe pas");
             }
             let guess = meta::guess_title(&path);
@@ -241,6 +290,23 @@ fn route(app: &Arc<App>, method: &Method, path: &str, query: &str, body: &str) -
         }
         "/api/fullscreen" => {
             app.set_fullscreen(b.get("on").and_then(|v| v.as_bool()).unwrap_or(true));
+            ok(json!({ "ok": true }))
+        }
+        "/api/autoupdate" => {
+            app.set_auto_update(b.get("on").and_then(|v| v.as_bool()).unwrap_or(true));
+            ok(json!({ "ok": true }))
+        }
+        "/api/update/check" => {
+            app.check_updates(true);
+            ok(json!({ "started": true }))
+        }
+        "/api/update/apply" => ok(json!({ "ok": app.apply_update() })),
+        "/api/update/open" => {
+            // Seulement la page des versions du dépôt d'Orbit
+            let url = app.update_url();
+            if url.starts_with(&format!("https://github.com/{}/", orbit_repo())) {
+                let _ = crate::launch::open_uri(&url);
+            }
             ok(json!({ "ok": true }))
         }
         "/api/quit" => {
@@ -271,4 +337,8 @@ fn handle(app: Arc<App>, mut req: Request) {
         Resp::Bytes(ct, bytes) => req.respond(Response::from_data(bytes).with_header(header("Content-Type", ct)).with_header(header("Cache-Control", "no-cache"))),
         Resp::NotFound => req.respond(Response::from_string("introuvable").with_status_code(404)),
     };
+}
+
+fn orbit_repo() -> &'static str {
+    crate::updater::REPO
 }

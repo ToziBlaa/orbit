@@ -1,7 +1,7 @@
 //! État du launcher : bibliothèque, réglages, analyse des jeux installés.
 
 use crate::model::*;
-use crate::{epic, launch, meta, paths, steam};
+use crate::{epic, launch, meta, paths, steam, updater};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
@@ -19,6 +19,9 @@ pub struct App {
     scanning: AtomicBool,
     enriching: AtomicUsize,
     window: Mutex<Option<Sender<WindowCmd>>>,
+    update: Mutex<updater::UpdateInfo>,
+    update_checking: AtomicBool,
+    update_started: AtomicBool,
 }
 
 #[derive(Serialize)]
@@ -36,6 +39,8 @@ pub struct StateView {
     settings: Settings,
     steam_found: bool,
     epic_found: bool,
+    update: updater::UpdateInfo,
+    update_checking: bool,
 }
 
 fn fnv(s: &str) -> u64 {
@@ -63,6 +68,9 @@ impl App {
             scanning: AtomicBool::new(false),
             enriching: AtomicUsize::new(0),
             window: Mutex::new(None),
+            update: Mutex::new(updater::initial()),
+            update_checking: AtomicBool::new(false),
+            update_started: AtomicBool::new(false),
         })
     }
 
@@ -84,6 +92,72 @@ impl App {
         self.settings.lock().unwrap().fullscreen = on;
         self.save_settings();
         self.window_cmd(WindowCmd::Fullscreen(on));
+    }
+
+    pub fn set_auto_update(&self, on: bool) {
+        self.settings.lock().unwrap().auto_update = on;
+        self.save_settings();
+    }
+
+    /// Au démarrage : si c'est activé, cherche une mise à jour quelques secondes après l'ouverture.
+    pub fn auto_update_once(self: &Arc<Self>) {
+        if self.update_started.swap(true, Ordering::SeqCst) || !self.settings().auto_update {
+            return;
+        }
+        let app = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            app.check_updates(false);
+        });
+    }
+
+    /// Cherche une mise à jour et, si Orbit sait se remplacer, la télécharge pour le prochain lancement.
+    /// `manual` : demandé par l'utilisateur, donc les erreurs sont affichées.
+    pub fn check_updates(self: &Arc<Self>, manual: bool) {
+        if self.update_checking.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let app = self.clone();
+        std::thread::spawn(move || {
+            let previous = app.update.lock().unwrap().clone();
+            let mut info = match updater::check_remote() {
+                Ok(remote) => {
+                    let mut info = remote.info.clone();
+                    if info.available && info.can_self_update {
+                        match updater::download(&remote) {
+                            Ok(()) => info.ready = true,
+                            Err(e) if manual => info.error = e,
+                            Err(_) => {}
+                        }
+                    }
+                    info
+                }
+                Err(e) => {
+                    let mut info = previous;
+                    if manual {
+                        info.error = e;
+                    }
+                    info
+                }
+            };
+            info.checked_at = paths::now();
+            *app.update.lock().unwrap() = info;
+            app.update_checking.store(false, Ordering::SeqCst);
+        });
+    }
+
+    pub fn update_url(&self) -> String {
+        self.update.lock().unwrap().url.clone()
+    }
+
+    /// Installe tout de suite la mise à jour téléchargée et relance Orbit.
+    pub fn apply_update(&self) -> bool {
+        if updater::apply_pending() {
+            self.window_cmd(WindowCmd::Quit);
+            true
+        } else {
+            false
+        }
     }
 
     fn save_settings(&self) {
@@ -120,11 +194,10 @@ impl App {
             scanning: self.scanning.load(Ordering::Relaxed),
             enriching: self.enriching.load(Ordering::Relaxed),
             settings: self.settings(),
+            update: self.update.lock().unwrap().clone(),
+            update_checking: self.update_checking.load(Ordering::Relaxed),
             steam_found: steam::steam_root().is_some(),
-            epic_found: std::path::Path::new(&std::env::var("PROGRAMDATA").unwrap_or_default())
-                .join("Epic")
-                .join("EpicGamesLauncher")
-                .is_dir(),
+            epic_found: epic::installed(),
         }
     }
 
@@ -223,7 +296,7 @@ impl App {
             .unwrap()
             .games
             .iter()
-            .filter(|g| g.installed && g.source != "custom" && g.meta.provider.is_empty())
+            .filter(|g| g.installed && g.source != "custom" && (g.meta.provider.is_empty() || (g.meta.provider == "steam" && g.meta.art.v < crate::model::ART_VERSION)))
             .map(|g| g.id.clone())
             .collect();
         if todo.is_empty() || self.enriching.load(Ordering::SeqCst) > 0 {
@@ -234,7 +307,10 @@ impl App {
         std::thread::spawn(move || {
             for id in todo {
                 if let Some(mut g) = app.game(&id) {
-                    if !meta::enrich(&mut g) {
+                    if !g.meta.provider.is_empty() {
+                        // Déjà reconnu : on refait seulement les images (ancienne version de la recherche)
+                        meta::refresh_art(&mut g);
+                    } else if !meta::enrich(&mut g) {
                         // Rien trouvé : on le note pour ne pas réessayer à chaque démarrage
                         g.meta.provider = "none".into();
                     }

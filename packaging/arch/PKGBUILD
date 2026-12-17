@@ -1,0 +1,27 @@
+# Paquet Arch Linux d'Orbit (compilé depuis les sources).
+# Utilisation : makepkg -si
+pkgname=orbit-launcher
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Launcher de jeux plein écran, 100 % manette : Steam, Epic et jeux perso"
+arch=('x86_64')
+url="https://github.com/ToziBlaa/orbit"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'xdg-utils')
+makedepends=('rust' 'pkgconf')
+source=("$pkgname-$pkgver.tar.gz::https://github.com/ToziBlaa/orbit/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "orbit-$pkgver"
+  cargo build --release --locked
+}
+
+package() {
+  cd "orbit-$pkgver"
+  install -Dm755 target/release/orbit "$pkgdir/usr/bin/orbit"
+  install -Dm755 target/release/orbit-cli "$pkgdir/usr/bin/orbit-cli"
+  install -Dm644 packaging/linux/orbit.desktop "$pkgdir/usr/share/applications/orbit.desktop"
+  install -Dm644 icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/orbit.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

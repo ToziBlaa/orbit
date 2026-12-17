@@ -1,18 +1,22 @@
 //! Lancement des jeux.
 
 use crate::model::{Game, Launch};
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command};
 
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Ouvre une adresse (steam://…, com.epicgames.launcher://…) avec l'application associée.
-fn open_uri(uri: &str) -> std::io::Result<()> {
-    Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", uri])
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map(|_| ())
+pub fn open_uri(uri: &str) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let child = Command::new("rundll32").args(["url.dll,FileProtocolHandler", uri]).creation_flags(CREATE_NO_WINDOW).spawn();
+    #[cfg(target_os = "macos")]
+    let child = Command::new("open").arg(uri).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let child = Command::new("xdg-open").arg(uri).spawn();
+    child.map(|_| ())
 }
 
 /// Découpe une ligne d'options en gardant les guillemets ensemble.
@@ -55,11 +59,21 @@ pub fn launch(game: &Game) -> Result<Option<Child>, String> {
             } else {
                 workdir.into()
             };
-            let child = Command::new(path)
-                .args(split_args(args))
-                .current_dir(dir)
-                .spawn()
-                .map_err(|e| format!("impossible de lancer {path} : {e}"))?;
+            // Sous macOS, un jeu est souvent un paquet .app : on le confie à `open`
+            let mut cmd = if cfg!(target_os = "macos") && path.ends_with(".app") {
+                let mut c = Command::new("open");
+                c.arg("-W").arg(path);
+                let extra = split_args(args);
+                if !extra.is_empty() {
+                    c.arg("--args").args(extra);
+                }
+                c
+            } else {
+                let mut c = Command::new(path);
+                c.args(split_args(args));
+                c
+            };
+            let child = cmd.current_dir(dir).spawn().map_err(|e| format!("impossible de lancer {path} : {e}"))?;
             Ok(Some(child))
         }
     }

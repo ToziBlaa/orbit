@@ -15,18 +15,40 @@ pub struct SteamGame {
 
 /// Dossier d'installation de Steam.
 pub fn steam_root() -> Option<PathBuf> {
+    steam_candidates().into_iter().find(|p| p.join("steamapps").is_dir())
+}
+
+#[cfg(windows)]
+fn steam_candidates() -> Vec<PathBuf> {
     use winreg::enums::HKEY_CURRENT_USER;
     use winreg::RegKey;
+    let mut out = Vec::new();
     if let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam") {
         if let Ok(p) = key.get_value::<String, _>("SteamPath") {
-            let p = PathBuf::from(p.replace('/', "\\"));
-            if p.join("steamapps").is_dir() {
-                return Some(p);
-            }
+            out.push(PathBuf::from(p.replace('/', "\\")));
         }
     }
-    let fallback = PathBuf::from("C:\\Program Files (x86)\\Steam");
-    fallback.join("steamapps").is_dir().then_some(fallback)
+    out.push(PathBuf::from("C:\\Program Files (x86)\\Steam"));
+    out
+}
+
+#[cfg(target_os = "macos")]
+fn steam_candidates() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    vec![home.join("Library/Application Support/Steam")]
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn steam_candidates() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    vec![
+        home.join(".steam/steam"),
+        home.join(".local/share/Steam"),
+        home.join(".steam/root"),
+        // Steam installé en Flatpak ou en Snap
+        home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+        home.join("snap/steam/common/.local/share/Steam"),
+    ]
 }
 
 fn library_folders(root: &Path) -> Vec<PathBuf> {

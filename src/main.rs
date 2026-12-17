@@ -1,10 +1,15 @@
 // Pas de console derrière la fenêtre
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 use orbit::app::{App, WindowCmd};
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 fn main() {
+    // Une mise à jour téléchargée s'installe ici, avant d'ouvrir la fenêtre
+    orbit::updater::cleanup_old();
+    if orbit::updater::apply_pending() {
+        return;
+    }
     let app = App::new();
     tauri::Builder::default()
         .setup(move |tauri_app| {

@@ -10,7 +10,19 @@ pub struct Art {
     pub hero: bool,
     #[serde(default)]
     pub logo: bool,
+    /// La jaquette est bien verticale (sinon l'interface compose bannière + logo)
+    #[serde(default)]
+    pub cover_portrait: bool,
+    /// Version de la recherche d'images : permet de refaire celles des anciennes bibliothèques
+    #[serde(default)]
+    pub v: u8,
+    /// Date de téléchargement, pour que l'interface recharge les images modifiées
+    #[serde(default)]
+    pub rev: u64,
 }
+
+/// Version actuelle de la recherche d'images.
+pub const ART_VERSION: u8 = 2;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Meta {
@@ -78,6 +90,9 @@ pub struct Library {
 pub struct Settings {
     #[serde(default = "yes")]
     pub fullscreen: bool,
+    /// Cherche et télécharge les mises à jour au démarrage (installées au lancement suivant)
+    #[serde(default = "yes")]
+    pub auto_update: bool,
 }
 
 fn yes() -> bool {
@@ -86,7 +101,7 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { fullscreen: true }
+        Settings { fullscreen: true, auto_update: true }
     }
 }
 

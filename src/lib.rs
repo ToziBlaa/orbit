@@ -9,4 +9,5 @@ pub mod model;
 pub mod paths;
 pub mod server;
 pub mod steam;
+pub mod updater;
 pub mod vdf;

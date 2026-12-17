@@ -22,6 +22,21 @@ fn main() {
                 Err(e) => eprintln!("Impossible de démarrer : {e}"),
             }
         }
+        Some("update") => match orbit::updater::check_remote() {
+            Ok(r) => {
+                let i = r.info.clone();
+                println!("Version actuelle : {}", i.current);
+                println!("Dernière version : {}{}", i.latest, if i.available { "  (mise à jour disponible)" } else { "" });
+                println!("Remplacement automatique ici : {}", if i.can_self_update { "oui" } else { "non (page de téléchargement)" });
+                if args.get(1).map(|s| s.as_str()) == Some("--download") && i.available && i.can_self_update {
+                    match orbit::updater::download(&r) {
+                        Ok(()) => println!("Téléchargée : s'installera au prochain lancement."),
+                        Err(e) => eprintln!("Échec : {e}"),
+                    }
+                }
+            }
+            Err(e) => eprintln!("Vérification impossible : {e}"),
+        },
         Some("scan") => {
             println!("Steam : {}", steam::steam_root().map(|p| p.display().to_string()).unwrap_or("introuvable".into()));
             for g in steam::scan() {

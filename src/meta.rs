@@ -2,7 +2,7 @@
 //! - le magasin Steam (recherche + fiche, jaquettes sur le CDN de Steam) ;
 //! - Wikipédia + Wikidata en repli pour ce qui n'est pas sur Steam.
 
-use crate::model::{Art, Candidate, Game, Launch, Meta};
+use crate::model::{Art, Candidate, Game, Launch, Meta, ART_VERSION};
 use crate::{paths, steam};
 use serde_json::Value;
 use std::time::Duration;
@@ -346,23 +346,133 @@ fn save_art(game_id: &str, name: &str, bytes: &[u8]) -> bool {
     std::fs::create_dir_all(&dir).is_ok() && std::fs::write(dir.join(name), bytes).is_ok()
 }
 
+/// Taille (largeur, hauteur) d'une image JPEG ou PNG, sans la décoder.
+pub fn image_size(b: &[u8]) -> Option<(u32, u32)> {
+    if b.len() > 24 && b.starts_with(&[0x89, b'P', b'N', b'G']) {
+        let w = u32::from_be_bytes(b[16..20].try_into().ok()?);
+        let h = u32::from_be_bytes(b[20..24].try_into().ok()?);
+        return Some((w, h));
+    }
+    if !b.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut i = 2;
+    while i + 9 < b.len() {
+        if b[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        let m = b[i + 1];
+        if m == 0xFF {
+            i += 1;
+            continue;
+        }
+        if (0xC0..=0xCF).contains(&m) && !matches!(m, 0xC4 | 0xC8 | 0xCC) {
+            let h = u16::from_be_bytes([b[i + 5], b[i + 6]]) as u32;
+            let w = u16::from_be_bytes([b[i + 7], b[i + 8]]) as u32;
+            return Some((w, h));
+        }
+        if m == 0x01 || (0xD0..=0xD8).contains(&m) {
+            i += 2;
+            continue;
+        }
+        i += 2 + u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+    }
+    None
+}
+
+/// Vrai pour une image nettement plus haute que large (une vraie jaquette, 2:3).
+fn is_portrait(b: &[u8]) -> bool {
+    image_size(b).map_or(false, |(w, h)| w > 0 && h * 100 >= w * 130)
+}
+
+/// Adresses des images d'un jeu d'après l'API du magasin Steam (sans clé).
+/// Les jeux récents ont des images à chemin "haché" que l'ancien CDN ne connaît pas.
+fn steam_assets(appid: u64) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let input = format!(
+        r#"{{"ids":[{{"appid":{appid}}}],"context":{{"language":"french","country_code":"FR","steam_realm":1}},"data_request":{{"include_assets":true}}}}"#
+    );
+    let url = format!("https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json={}", url_encode(&input));
+    let Some(v) = get_json(&url) else { return out };
+    let assets = &v["response"]["store_items"][0]["assets"];
+    let format = assets["asset_url_format"].as_str().unwrap_or("");
+    if format.is_empty() {
+        return out;
+    }
+    if let Some(map) = assets.as_object() {
+        for (k, val) in map {
+            if let Some(file) = val.as_str().filter(|f| f.contains('.') && !f.contains("${")) {
+                let url = format!("https://shared.fastly.steamstatic.com/store_item_assets/{}", format.replace("${FILENAME}", file));
+                out.insert(k.clone(), url);
+            }
+        }
+    }
+    out
+}
+
+/// Première image téléchargeable parmi ces adresses et qui passe le test.
+fn first_image(urls: &[String], ok: impl Fn(&[u8]) -> bool) -> Option<Vec<u8>> {
+    urls.iter().filter_map(|u| get_bytes(u)).find(|b| ok(b))
+}
+
+fn art_stamp(art: &mut Art) {
+    art.v = ART_VERSION;
+    art.rev = paths::now();
+}
+
 fn download_steam_art(game_id: &str, appid: u64, fallback_header: &str) -> Art {
     let cdn = format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}");
+    let assets = steam_assets(appid);
+    let asset = |k: &str| assets.get(k).cloned();
     let (c_cover, c_hero, c_logo) = steam::cached_art(appid);
     let local = |p: Option<std::path::PathBuf>| p.and_then(|p| std::fs::read(p).ok());
 
-    let cover = local(c_cover)
-        .or_else(|| get_bytes(&format!("{cdn}/library_600x900_2x.jpg")))
-        .or_else(|| get_bytes(&format!("{cdn}/library_600x900.jpg")))
-        .or_else(|| (!fallback_header.is_empty()).then(|| get_bytes(fallback_header)).flatten())
-        .or_else(|| get_bytes(&format!("{cdn}/header.jpg")));
-    let hero = local(c_hero).or_else(|| get_bytes(&format!("{cdn}/library_hero.jpg")));
-    let logo = local(c_logo).or_else(|| get_bytes(&format!("{cdn}/logo.png")));
-    Art {
+    // Jaquette : on ne garde qu'une image verticale ; sinon l'en-tête paysage, signalé comme tel
+    let mut cover_portrait = true;
+    let mut cover = local(c_cover).filter(|b| is_portrait(b));
+    if cover.is_none() {
+        let urls: Vec<String> = [asset("library_capsule_2x"), asset("library_capsule"), Some(format!("{cdn}/library_600x900_2x.jpg")), Some(format!("{cdn}/library_600x900.jpg"))]
+            .into_iter()
+            .flatten()
+            .collect();
+        cover = first_image(&urls, is_portrait);
+    }
+    if cover.is_none() {
+        cover_portrait = false;
+        let urls: Vec<String> = [asset("header_2x"), asset("header"), (!fallback_header.is_empty()).then(|| fallback_header.to_string()), Some(format!("{cdn}/header.jpg"))]
+            .into_iter()
+            .flatten()
+            .collect();
+        cover = first_image(&urls, |b| image_size(b).is_some());
+    }
+    let hero = local(c_hero).filter(|b| image_size(b).is_some()).or_else(|| {
+        let urls: Vec<String> = [asset("library_hero"), Some(format!("{cdn}/library_hero.jpg"))].into_iter().flatten().collect();
+        first_image(&urls, |b| image_size(b).is_some())
+    });
+    let logo = local(c_logo).filter(|b| image_size(b).is_some()).or_else(|| {
+        let urls: Vec<String> = [asset("library_logo"), Some(format!("{cdn}/logo.png"))].into_iter().flatten().collect();
+        first_image(&urls, |b| image_size(b).is_some())
+    });
+    let mut art = Art {
         cover: cover.map_or(false, |b| save_art(game_id, "cover.jpg", &b)),
         hero: hero.map_or(false, |b| save_art(game_id, "hero.jpg", &b)),
         logo: logo.map_or(false, |b| save_art(game_id, "logo.png", &b)),
+        cover_portrait,
+        ..Art::default()
+    };
+    art_stamp(&mut art);
+    art
+}
+
+/// Refait les images d'un jeu Steam déjà reconnu (anciennes bibliothèques, jaquette cassée).
+pub fn refresh_art(game: &mut Game) -> bool {
+    if game.meta.provider != "steam" {
+        return false;
     }
+    let Ok(appid) = game.meta.provider_id.parse::<u64>() else { return false };
+    game.meta.art = download_steam_art(&game.id, appid, "");
+    true
 }
 
 /// Fiche Steam d'un jeu dont on connaît l'identifiant.
@@ -375,8 +485,11 @@ pub fn apply(game: &mut Game, c: &Candidate) {
     let art = match c.provider.as_str() {
         "steam" => c.id.parse::<u64>().map(|id| download_steam_art(&game.id, id, &c.header_image)).unwrap_or_default(),
         _ => {
-            let cover = (!c.header_image.is_empty()).then(|| get_bytes(&c.header_image)).flatten();
-            Art { cover: cover.map_or(false, |b| save_art(&game.id, "cover.jpg", &b)), hero: false, logo: false }
+            let cover = (!c.header_image.is_empty()).then(|| get_bytes(&c.header_image)).flatten().filter(|b| image_size(b).is_some());
+            let portrait = cover.as_deref().map_or(false, is_portrait);
+            let mut art = Art { cover: cover.map_or(false, |b| save_art(&game.id, "cover.jpg", &b)), cover_portrait: portrait, ..Art::default() };
+            art_stamp(&mut art);
+            art
         }
     };
     game.meta = Meta {

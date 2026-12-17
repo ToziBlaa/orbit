@@ -1,0 +1,133 @@
+name: Version
+
+# Pose une étiquette (git tag v0.2.0 puis git push --tags) : les fichiers à télécharger
+# sont compilés pour chaque système puis publiés dans l'onglet « Releases ».
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: Windows
+    if: github.repository == 'ToziBlaa/orbit'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Version
+        shell: bash
+        run: bash scripts/check-version.sh
+      - run: cargo build --release
+      - name: Fichiers
+        shell: bash
+        run: |
+          mkdir out
+          cp target/release/orbit.exe out/Orbit-windows-x64.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: out/* }
+
+  linux:
+    name: Linux (AppImage et .deb)
+    if: github.repository == 'ToziBlaa/orbit'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dépendances
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev xdg-utils libfuse2 patchelf
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Version
+        run: bash scripts/check-version.sh
+      - name: Outil de paquetage
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Paquets
+        env:
+          NO_STRIP: "true"
+        run: cargo tauri build --bundles deb,appimage
+      - name: Fichiers
+        run: |
+          mkdir out
+          cp target/release/bundle/appimage/*.AppImage out/Orbit-linux-x86_64.AppImage
+          cp target/release/bundle/deb/*.deb out/Orbit-linux-amd64.deb
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: out/* }
+
+  macos:
+    name: macOS
+    if: github.repository == 'ToziBlaa/orbit'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Version
+        run: bash scripts/check-version.sh
+      - name: Outil de paquetage
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Paquet (Apple Silicon + Intel)
+        run: cargo tauri build --target universal-apple-darwin --bundles dmg
+      - name: Fichiers
+        run: |
+          mkdir out
+          cp target/universal-apple-darwin/release/bundle/dmg/*.dmg out/Orbit-macos-universal.dmg
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: out/* }
+
+  arch:
+    name: Arch Linux (.pkg.tar.zst)
+    if: github.repository == 'ToziBlaa/orbit'
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Dépendances
+        run: pacman -Syu --noconfirm base-devel git rust webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg libsoup3 xdg-utils curl sudo
+      - uses: actions/checkout@v4
+      - name: Version
+        run: bash scripts/check-version.sh
+      - name: Paquet
+        run: |
+          VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          useradd -m builder
+          mkdir -p /home/builder/pkg
+          cp -r packaging/arch/. /home/builder/pkg/
+          # On construit depuis les sources de l'étiquette en cours
+          git archive --format=tar.gz --prefix="orbit-$VERSION/" -o "/home/builder/pkg/orbit-launcher-$VERSION.tar.gz" HEAD
+          sed -i "s/^pkgver=.*/pkgver=$VERSION/" /home/builder/pkg/PKGBUILD
+          sed -i 's|^source=.*|source=("$pkgname-$pkgver.tar.gz")|' /home/builder/pkg/PKGBUILD
+          chown -R builder /home/builder/pkg
+          cd /home/builder/pkg
+          sudo -u builder makepkg --noconfirm --nodeps
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp ./*.pkg.tar.zst "$GITHUB_WORKSPACE/out/Orbit-linux-arch-x86_64.pkg.tar.zst"
+      - uses: actions/upload-artifact@v4
+        with: { name: arch, path: out/* }
+
+  publier:
+    name: Publier la version
+    needs: [windows, linux, macos, arch]
+    if: github.repository == 'ToziBlaa/orbit' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release create "${{ github.ref_name }}" dist/* \
+            --repo "${{ github.repository }}" \
+            --title "Orbit ${{ github.ref_name }}" \
+            --generate-notes

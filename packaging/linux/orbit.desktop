@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Orbit
+Comment=Launcher de jeux plein écran, 100 % manette
+Exec=orbit
+Icon=orbit
+Terminal=false
+Categories=Game;

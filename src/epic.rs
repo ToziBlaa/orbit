@@ -10,9 +10,26 @@ pub struct EpicGame {
     pub uri: String,
 }
 
+/// Dossier de l'Epic Games Launcher (Windows et macOS ; il n'existe pas sous Linux).
+fn epic_root() -> Option<PathBuf> {
+    if cfg!(windows) {
+        let base = std::env::var("PROGRAMDATA").unwrap_or_else(|_| "C:\\ProgramData".into());
+        Some(PathBuf::from(base).join("Epic").join("EpicGamesLauncher"))
+    } else if cfg!(target_os = "macos") {
+        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        Some(home.join("Library/Application Support/Epic/EpicGamesLauncher"))
+    } else {
+        None
+    }
+}
+
+/// Vrai si l'Epic Games Launcher est présent sur cette machine.
+pub fn installed() -> bool {
+    epic_root().map_or(false, |p| p.is_dir())
+}
+
 fn manifests_dir() -> PathBuf {
-    let base = std::env::var("PROGRAMDATA").unwrap_or_else(|_| "C:\\ProgramData".into());
-    PathBuf::from(base).join("Epic").join("EpicGamesLauncher").join("Data").join("Manifests")
+    epic_root().unwrap_or_default().join("Data").join("Manifests")
 }
 
 pub fn scan() -> Vec<EpicGame> {

@@ -5,7 +5,7 @@
   const G = (a, s) => Input.glyph(a, s);
 
   const S = {
-    games: [], scanning: false, enriching: 0, settings: { fullscreen: true }, steam_found: true, epic_found: false,
+    games: [], scanning: false, enriching: 0, update: { current: '', latest: '', available: false, ready: false, can_self_update: false, error: '', checked_at: 0 }, update_checking: false, settings: { fullscreen: true }, steam_found: true, epic_found: false,
     screen: 'home', prev: 'home', sel: null, detail: null,
     filter: 'all', sort: 'recent', query: '',
     add: { step: 'browse', path: '', parent: null, entries: [], loading: false, file: '', title: '', args: '', cands: [], idx: -1, busy: false },
@@ -58,15 +58,24 @@
     return { bg: `${motif(MOTIFS[(h >>> 4) % MOTIFS.length], p[1])}, ${p[0]}`, ink: p[2] };
   }
 
-  const artUrl = (g, f) => `/art/${g.safe_id}/${f}?v=${encodeURIComponent((g.meta.provider_id || '') + (g.meta.provider || ''))}`;
+  const artUrl = (g, f) => `/art/${g.safe_id}/${f}?v=${g.meta.art.rev || 0}`;
+  const FAV = '<i class="fav" title="Favori"><svg width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2 6.4 20.3l1.2-6.3L3 9.6l6.3-.8z"/></svg></i>';
   function coverHTML(g) {
     const f = flat(g.title);
-    const img = g.meta.art.cover ? `<img src="${artUrl(g, 'cover.jpg')}" alt="" loading="lazy" onerror="this.remove()">` : '';
-    return `<div class="cover flat" style="background:${f.bg};color:${f.ink}"><span>${esc(g.title)}</span>${img}${g.favorite ? `<i class="fav" title="Favori"><svg width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2 6.4 20.3l1.2-6.3L3 9.6l6.3-.8z"/></svg></i>` : ''}</div>`;
+    const a = g.meta.art;
+    const fav = g.favorite ? FAV : '';
+    if (a.cover && !a.cover_portrait) {
+      // Pas de jaquette verticale : bannière assombrie + logo (ou titre), comme dans Steam
+      const bg = artUrl(g, a.hero ? 'hero.jpg' : 'cover.jpg');
+      const mark = a.logo ? `<img class="lg" src="${artUrl(g, 'logo.png')}" alt="" onerror="this.remove()">` : `<span class="tt">${esc(g.title)}</span>`;
+      return `<div class="cover comp" style="background:${f.bg}"><img class="bg" src="${bg}" alt="" loading="lazy" onerror="this.remove()">${mark}${fav}</div>`;
+    }
+    const img = a.cover ? `<img src="${artUrl(g, 'cover.jpg')}" alt="" loading="lazy" onerror="this.remove()">` : '';
+    return `<div class="cover flat" style="background:${f.bg};color:${f.ink}"><span>${esc(g.title)}</span>${img}${fav}</div>`;
   }
   function artHTML(g) {
     const f = flat(g.title);
-    if (g.meta.art.hero) return `<div class="art" style="background:${f.bg}"><img src="${artUrl(g, 'hero.jpg')}" alt="" onerror="this.remove()"></div>`;
+    if (g.meta.art.hero) return `<div class="art" style="background:${f.bg}"><img src="${artUrl(g, 'hero.jpg')}" alt="" onerror="this.remove()">${g.meta.art.logo ? `<img class="lg" src="${artUrl(g, 'logo.png')}" alt="" onerror="this.remove()">` : ''}</div>`;
     return `<div class="art" style="background:${f.bg};color:${f.ink}"><span class="t">${esc(g.title)}</span></div>`;
   }
 
@@ -114,7 +123,7 @@
       <div class="clock">${syncText()} · <b id="clock">${clock()}</b></div></header>`;
   }
   const clock = () => new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  const syncText = () => (S.scanning ? 'Analyse en cours…' : S.enriching > 0 ? `Récupération des infos (${S.enriching})…` : 'Bibliothèque à jour');
+  const syncText = () => (S.scanning ? 'Analyse en cours…' : S.enriching > 0 ? `Récupération des infos (${S.enriching})…` : S.update.ready ? `Mise à jour ${S.update.latest} prête` : 'Bibliothèque à jour');
 
   function hint(a, label) { return `<span class="hint">${G(a)}${label}</span>`; }
   function footHTML() {
@@ -228,7 +237,7 @@
     const a = S.add;
     if (a.step === 'browse') {
       const up = a.parent !== null ? `<button class="file f" data-k="fs:up" data-act="fs" data-path="${esc(a.parent)}">${ICON_DIR}<span>.. dossier parent</span></button>` : '';
-      return `<div class="add"><h1>Ajouter un jeu</h1><p class="sub">Choisis l'exécutable (.exe) du jeu. Orbit retrouvera ses informations avec son titre.</p>
+      return `<div class="add"><h1>Ajouter un jeu</h1><p class="sub">Choisis le programme du jeu (.exe sous Windows, exécutable ou AppImage sous Linux, .app sous macOS). Orbit retrouvera ses informations avec son titre.</p>
         <div class="crumb">${esc(a.path || 'Ce PC')}</div>
         <div class="files" data-scroll="files">${a.loading ? '<span class="spin"></span>' : up + a.entries.map((e, i) => `<button class="file f ${e.kind}" data-k="fs:${i}" data-act="fs" data-path="${esc(e.path)}" data-kind="${e.kind}">${e.kind === 'dir' ? ICON_DIR : ICON_EXE}<span>${esc(e.name)}</span></button>`).join('') || '<p style="color:var(--mut2);padding:20px">Dossier vide.</p>'}</div></div>`;
     }
@@ -245,14 +254,31 @@
   }
 
   // -- réglages
+  function updateStatus() {
+    const u = S.update;
+    if (S.update_checking) return 'Recherche en cours…';
+    if (u.error) return u.error;
+    if (u.ready) return `Version ${u.latest} téléchargée : elle s'installera au prochain lancement`;
+    if (u.available) return `Version ${u.latest} disponible`;
+    return u.checked_at ? 'Tu as la dernière version' : '';
+  }
   function settingsHTML() {
-    return `<div class="settings" data-scroll="settings"><h1>Réglages</h1>
-      <button class="setrow f" data-k="s:fs" data-autofocus data-act="fullscreen">Plein écran<span class="sw ${S.settings.fullscreen ? 'on' : ''}"></span></button>
-      <button class="setrow f" data-k="s:scan" data-act="scan">Réanalyser Steam et Epic<span class="d">${S.scanning ? 'En cours…' : ''}</span></button>
-      <div class="setrow" style="color:var(--mut2)">Steam<span class="d">${S.steam_found ? 'détecté' : 'introuvable'}</span></div>
-      <div class="setrow" style="color:var(--mut2)">Epic Games<span class="d">${S.epic_found ? 'détecté' : 'introuvable'}</span></div>
-      <button class="setrow f" data-k="s:quit" data-act="quit">Quitter Orbit</button>
-      <p class="about">Orbit 0.1 · informations des jeux : magasin Steam et Wikipédia, sans compte ni clé.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers de Steam et d'Epic.</p></div>`;
+    const u = S.update;
+    const rows = [
+      `<button class="setrow f" data-k="s:fs" data-autofocus data-act="fullscreen">Plein écran<span class="sw ${S.settings.fullscreen ? 'on' : ''}"></span></button>`,
+      `<button class="setrow f" data-k="s:auto" data-act="autoupdate">Mises à jour automatiques<span class="sw ${S.settings.auto_update ? 'on' : ''}"></span></button>`,
+      `<button class="setrow f" data-k="s:upd" data-act="update-check">Rechercher des mises à jour<span class="d">${esc(updateStatus())}</span></button>`,
+    ];
+    if (u.ready) rows.push(`<button class="setrow f" data-k="s:apply" data-act="update-apply">Redémarrer et installer la version ${esc(u.latest)}</button>`);
+    else if (u.available && !u.can_self_update) rows.push(`<button class="setrow f" data-k="s:dl" data-act="update-open">Télécharger la version ${esc(u.latest)}</button>`);
+    rows.push(
+      `<button class="setrow f" data-k="s:scan" data-act="scan">Réanalyser Steam et Epic<span class="d">${S.scanning ? 'En cours…' : ''}</span></button>`,
+      `<div class="setrow" style="color:var(--mut2)">Steam<span class="d">${S.steam_found ? 'détecté' : 'introuvable'}</span></div>`,
+      `<div class="setrow" style="color:var(--mut2)">Epic Games<span class="d">${S.epic_found ? 'détecté' : 'introuvable'}</span></div>`,
+      `<button class="setrow f" data-k="s:quit" data-act="quit">Quitter Orbit</button>`,
+    );
+    return `<div class="settings" data-scroll="settings"><h1>Réglages</h1>${rows.join('')}
+      <p class="about">Orbit ${esc(u.current)} · informations des jeux : magasin Steam et Wikipédia, sans compte ni clé.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers de Steam et d'Epic.</p></div>`;
   }
 
   // -- fenêtres
@@ -302,13 +328,13 @@
   }
 
   function signature() {
-    return JSON.stringify([S.scanning, S.enriching, S.games.map((g) => [g.id, g.title, g.favorite, g.last_played, g.play_seconds, g.meta.provider, g.meta.provider_id, g.meta.art])]);
+    return JSON.stringify([S.scanning, S.enriching, S.update, S.update_checking, S.games.map((g) => [g.id, g.title, g.favorite, g.last_played, g.play_seconds, g.meta.provider, g.meta.provider_id, g.meta.art])]);
   }
   async function refresh(force) {
     const before = signature();
     const st = await api('/api/state');
     if (!st) return;
-    Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found });
+    Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, update: st.update, update_checking: st.update_checking, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found });
     if (force || before !== signature()) {
       // On ne remplace pas ce que l'utilisateur est en train de taper
       const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
@@ -445,6 +471,10 @@
       case 'm-search': modalSearch(); break;
       case 'fullscreen': toggleFullscreen(); break;
       case 'quit': api('/api/quit', {}); break;
+      case 'autoupdate': S.settings.auto_update = !S.settings.auto_update; api('/api/autoupdate', { on: S.settings.auto_update }); render({ keep: true }); break;
+      case 'update-check': S.update_checking = true; render({ keep: true }); api('/api/update/check', {}).then(() => pollUntilIdle()); break;
+      case 'update-apply': api('/api/update/apply', {}).then((r) => { if (!r || !r.ok) toast("Impossible d'installer la mise à jour maintenant"); }); break;
+      case 'update-open': api('/api/update/open', {}); break;
     }
   });
   document.addEventListener('dblclick', (e) => {
@@ -550,7 +580,7 @@
     for (let i = 0; i < 200; i++) {
       await new Promise((r) => setTimeout(r, 1200));
       await refresh();
-      if (!S.scanning && !S.enriching) break;
+      if (!S.scanning && !S.enriching && !S.update_checking) break;
     }
     polling = false;
   }
