@@ -45,12 +45,12 @@ jobs:
         run: |
           apt-get update
           apt-get install -y curl git ca-certificates build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev xdg-utils
-          # Dans le conteneur, GitHub change $HOME : rustup veut celui de root
-          HOME=/root sh -c 'curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal'
+          # Dans le conteneur, GitHub change $HOME : on le dit à rustup
+          curl -sSf https://sh.rustup.rs | RUSTUP_INIT_SKIP_SUDO_CHECK=yes sh -s -- -y --profile minimal
       - uses: actions/checkout@v4
       - name: Tests, compilation, test de fumée
         run: |
-          . /root/.cargo/env
+          . "$HOME/.cargo/env"
           cargo test --release
           cargo build --release
           bash scripts/smoke-test.sh
