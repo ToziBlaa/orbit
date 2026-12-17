@@ -1,6 +1,7 @@
 // Orbit : écrans et logique de l'interface.
 (function () {
   const $ = (s, r) => (r || document).querySelector(s);
+  const dec = (s) => String(s || '').replace(/&(quot|amp|lt|gt|apos|nbsp|#x27|#\d+);/g, (m, e) => ({ quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: ' ', '#x27': "'" }[e] ?? String.fromCharCode(+e.slice(1))));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const G = (a, s) => Input.glyph(a, s);
 
@@ -134,9 +135,9 @@
   function footHTML() {
     let h = '';
     if (S.modal) h = hint('confirm', 'Choisir') + hint('back', 'Fermer');
-    else if (S.screen === 'home') h = hint('confirm', 'Jouer') + hint('x', 'Détails') + hint('y', 'Rechercher') + `<span class="hint">${G('lb')}${G('rb')} Onglets</span>`;
-    else if (S.screen === 'library') h = hint('confirm', 'Jouer') + hint('x', 'Détails') + hint('y', 'Trier') + `<span class="hint">${G('lt')}${G('rt')} Source</span>` + hint('back', 'Retour');
-    else if (S.screen === 'detail') h = hint('confirm', 'Jouer') + hint('x', 'Redétecter') + hint('y', 'Favori') + hint('back', 'Retour');
+    else if (S.screen === 'home') h = hint('confirm', 'Jouer (maintenir)') + hint('x', 'Détails') + hint('y', 'Rechercher') + `<span class="hint">${G('lb')}${G('rb')} Onglets</span>`;
+    else if (S.screen === 'library') h = hint('confirm', 'Jouer (maintenir)') + hint('x', 'Détails') + hint('y', 'Trier') + `<span class="hint">${G('lt')}${G('rt')} Source</span>` + hint('back', 'Retour');
+    else if (S.screen === 'detail') h = hint('confirm', 'Jouer (maintenir)') + hint('x', 'Redétecter') + hint('y', 'Favori') + hint('back', 'Retour');
     else if (S.screen === 'add') h = hint('confirm', 'Choisir') + (S.add.step === 'detect' ? hint('y', 'Chercher à nouveau') : '') + hint('back', 'Retour');
     else h = hint('confirm', 'Valider') + hint('back', 'Retour');
     return `<footer class="foot">${h}<span class="grow"></span><span class="padinfo">${Input.deviceHTML()}</span></footer>`;
@@ -153,7 +154,7 @@
   function heroHTML(g) {
     return `<div class="txt"><div class="eyebrow">${esc(SRC_NAME[g.source])} · ${esc(genres(g))}</div>
       <h1>${esc(g.title)}</h1>
-      <p class="desc">${esc(g.meta.description || 'Pas encore de description pour ce jeu.')}</p>
+      <p class="desc">${esc(dec(g.meta.description) || 'Pas encore de description pour ce jeu.')}</p>
       <div class="acts"><button class="btn primary glyph" tabindex="-1" data-k="hero:play" data-act="play" data-id="${esc(g.id)}">${G('confirm', 28)}Jouer</button>
       <button class="btn glyph" tabindex="-1" data-k="hero:detail" data-act="detail" data-id="${esc(g.id)}">${G('x', 28)}Détails</button></div>
       <div class="meta">${esc(metaLine(g))}</div></div>${artHTML(g)}`;
@@ -179,7 +180,7 @@
       : `<div class="pic" style="background:${f.bg}"></div>`;
     const note = g.meta.provider === 'none' ? 'Aucune correspondance trouvée. Utilise « Redétecter » dans la fiche.' : g.meta.provider ? `Informations : ${g.meta.provider === 'steam' ? 'magasin Steam' : g.meta.provider === 'wikipedia' ? 'Wikipédia' : g.meta.provider}${g.meta.confidence && g.meta.confidence < 1 ? ` · confiance ${Math.round(g.meta.confidence * 100)} %` : ''}` : S.enriching ? 'Récupération des informations…' : 'Informations à compléter.';
     return `${pic}<div class="body"><div class="eyebrow">${esc(SRC_NAME[g.source])}</div><h2>${esc(g.title)}</h2>
-      <p class="desc">${esc(g.meta.description || '')}</p>
+      <p class="desc">${esc(dec(g.meta.description))}</p>
       <button class="btn primary glyph" tabindex="-1" data-k="panel:play" data-act="play" data-id="${esc(g.id)}">${G('confirm', 28)}Jouer</button>
       <dl class="kv"><dt>Genre</dt><dd>${esc(genres(g))}</dd><dt>Éditeur</dt><dd>${esc(g.meta.developer || '—')}</dd><dt>Année</dt><dd>${g.meta.year || '—'}</dd><dt>Temps de jeu</dt><dd>${esc(fmtPlay(g.play_seconds))}</dd></dl>
       <div class="note">${esc(note)}</div></div>`;
@@ -207,7 +208,7 @@
     const exe = g.launch.kind === 'Exe';
     return `<div class="detail" data-scroll="detail"><button class="btn glyph" tabindex="-1" data-k="d:back" data-act="back">${G('back', 28)}Retour</button>
       <div class="top2"><div style="flex:1;min-width:0"><div class="eyebrow">${esc(SRC_NAME[g.source])} · ${esc(genres(g))}</div><h1>${esc(g.title)}</h1>
-        <p class="desc" style="margin-top:20px;max-width:560px;font-size:18px;line-height:1.55;color:var(--mut2)">${esc(g.meta.description || 'Pas encore de description pour ce jeu.')}</p>
+        <p class="desc" style="margin-top:20px;max-width:560px;font-size:18px;line-height:1.55;color:var(--mut2)">${esc(dec(g.meta.description) || 'Pas encore de description pour ce jeu.')}</p>
         <div class="acts" style="display:flex;gap:12px;margin-top:26px"><button class="btn primary glyph f" data-autofocus data-k="d:play" data-act="play" data-id="${esc(g.id)}">${G('confirm', 28)}Jouer</button>
         <button class="btn glyph" tabindex="-1" data-k="d:fav" data-act="fav" data-id="${esc(g.id)}">${G('y', 28)}${g.favorite ? 'Retirer des favoris' : 'Favori'}</button></div></div>${artHTML(g)}</div>
       <div class="cols"><div class="card2"><h3>Lancement</h3>
@@ -321,6 +322,13 @@
     const scrolls = {};
     app.querySelectorAll('[data-scroll]').forEach((el) => { scrolls[el.dataset.scroll] = [el.scrollLeft, el.scrollTop]; });
     app.innerHTML = `${topHTML()}<main id="screen">${screenHTML()}</main>${footHTML()}<div id="modal" class="${S.modal ? 'show' : ''}">${modalHTML()}</div><div id="toast"></div>`;
+    restoreHold();
+    if (S._shown !== S.screen) { // on n'anime qu'un changement d'écran, pas chaque rafraîchissement
+      S._shown = S.screen;
+      const sc = $('#screen');
+      sc.classList.add('enter');
+      sc.querySelectorAll('.card').forEach((c, i) => c.style.setProperty('--i', Math.min(i, 16)));
+    }
     app.querySelectorAll('[data-scroll]').forEach((el) => {
       const s = scrolls[el.dataset.scroll];
       if (s) { el.style.scrollBehavior = 'auto'; el.scrollLeft = s[0]; el.scrollTop = s[1]; el.style.scrollBehavior = ''; }
@@ -369,6 +377,48 @@
     if (S.screen === 'add' && S.add.step === 'detect') { S.add.step = 'browse'; render(); return; }
     if (S.screen !== 'home') go('home');
   }
+  // Lancer un jeu demande de maintenir la validation 1 seconde (barre de chargement), pour éviter les lancements par erreur
+  const HOLD_MS = 1000;
+  let hold = null;
+  let lastHoldEnd = 0;
+  function holdTargetId(el) {
+    if (!el || !el.dataset) return null;
+    if (el.dataset.act === 'play') return el.dataset.id;
+    if (el.dataset.act === 'card') return el.dataset.gid;
+    return null;
+  }
+  function attachBar(el, elapsed) {
+    const bar = document.createElement('i');
+    bar.className = 'holdhalo';
+    bar.style.animationDelay = `-${elapsed}ms`;
+    (el.classList.contains('card') && el.querySelector('.cover') ? el.querySelector('.cover') : el).appendChild(bar);
+    return bar;
+  }
+  function startHold(el, id) {
+    if (hold) return;
+    el.classList.add('holding');
+    hold = { id, el, key: el.dataset.k, t0: Date.now(), bar: attachBar(el, 0), timer: null };
+    hold.timer = setTimeout(() => { const h = hold; endHold(); lastHoldEnd = Date.now(); play(h.id); }, HOLD_MS);
+  }
+  function endHold() {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    hold.bar.remove();
+    hold.el.classList.remove('holding');
+    hold = null;
+  }
+  // L'écran peut être redessiné pendant qu'on maintient : la barre reprend où elle en était
+  function restoreHold() {
+    if (!hold) return;
+    const el = [...document.querySelectorAll('[data-k]')].find((n) => n.dataset.k === hold.key);
+    if (!el) { endHold(); return; }
+    hold.el = el;
+    el.classList.add('holding');
+    hold.bar = attachBar(el, Date.now() - hold.t0);
+  }
+  Input.onRelease = () => endHold();
+  window.addEventListener('blur', endHold);
+
   async function play(id) {
     const g = byId(id);
     if (!g) return;
@@ -449,17 +499,14 @@
     switch (d.act) {
       case 'go': go(d.to); break;
       case 'back': back(); break;
-      case 'play': play(d.id); break;
+      case 'play': // un simple clic ne lance pas : il faut maintenir
+        if (Date.now() - lastHoldEnd > 700) toast('Maintiens le bouton 1 seconde pour lancer le jeu');
+        break;
       case 'detail': openDetail(d.id); break;
       case 'card': {
         const same = S.sel === d.gid;
         S.sel = d.gid; updateSelection();
-        if (e.detail > 0) { // vrai clic de souris : un clic ouvre la fiche, un double-clic lance le jeu
-          if (S._clickT && S._clickGid === d.gid) { clearTimeout(S._clickT); S._clickT = null; play(d.gid); }
-          else { S._clickGid = d.gid; S._clickT = setTimeout(() => { S._clickT = null; openDetail(d.gid); }, 260); }
-          break;
-        }
-        if (same && Input.mode === 'pad') play(d.gid); // manette : A = jouer
+        if (e.detail > 0) openDetail(d.gid); // clic de souris : ouvre la fiche (on y lance le jeu en maintenant « Jouer »)
         break;
       }
       case 'fav': api('/api/favorite', { id: d.id }).then(() => refresh(true)); break;
@@ -509,7 +556,14 @@
     if (e.target.id === 'search') { S.query = e.target.value; refreshGrid(); }
     if (e.target.id === 'args' && S.detail) { clearTimeout(S._argsT); S._argsT = setTimeout(() => api('/api/edit', { id: S.detail, args: e.target.value }), 500); }
   });
+  document.addEventListener('mousedown', (e) => {
+    const el = e.button === 0 && e.target.closest && e.target.closest('[data-act="play"]');
+    if (el) startHold(el, el.dataset.id);
+  });
+  document.addEventListener('mouseup', () => endHold());
+  document.addEventListener('mouseout', (e) => { if (hold && !hold.el.contains(e.relatedTarget)) endHold(); });
   document.addEventListener('focusin', (e) => {
+    if (hold && !hold.el.contains(e.target)) endHold();
     const c = e.target.closest && e.target.closest('[data-gid]');
     if (c && S.sel !== c.dataset.gid) { S.sel = c.dataset.gid; updateSelection(); }
   });
@@ -520,9 +574,11 @@
     if (!g) return;
     document.querySelectorAll('.card.sel').forEach((c) => c.classList.remove('sel'));
     document.querySelectorAll('.card').forEach((c) => { if (c.dataset.gid === S.sel) c.classList.add('sel'); });
-    if (S.screen === 'home') { const h = $('#hero'); if (h) h.innerHTML = heroHTML(g); }
-    else if (S.screen === 'library') { const p = $('#panel'); if (p) p.innerHTML = panelHTML(g); }
+    if (S.screen === 'home') { const h = $('#hero'); if (h) { h.innerHTML = heroHTML(g); pulse(h); } }
+    else if (S.screen === 'library') { const p = $('#panel'); if (p) { p.innerHTML = panelHTML(g); pulse(p); } }
   }
+  // Rejoue la petite animation de changement de jeu
+  function pulse(el) { el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); }
   function refreshGrid() {
     const list = filtered();
     const grid = $('#grid');
@@ -586,10 +642,9 @@
       }
       return false;
     }
-    if (a === 'confirm' && gid && active.dataset.act === 'card') {
-      // A sur une jaquette : on lance le jeu
-      play(gid);
-      return true;
+    if (a === 'confirm') {
+      const id = holdTargetId(active); // maintenir la validation sur une jaquette ou sur « Jouer » lance le jeu
+      if (id) { startHold(active, id); return true; }
     }
     return false;
   };

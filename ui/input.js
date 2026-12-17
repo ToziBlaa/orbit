@@ -142,6 +142,7 @@
     Input.onAction(action);
   }
   Input.fire = fire;
+  Input.onRelease = function () {};
 
   // ---------------------------------------------------------------- clavier
 
@@ -160,6 +161,7 @@
     }
     const a = KEYMAP[e.key];
     if (!a) return;
+    if (a === 'confirm' && e.repeat) { e.preventDefault(); return; } // maintenir Entrée ne répète pas l'action
     const typing = e.target && e.target.tagName === 'INPUT';
     if (typing && !['up', 'down', 'back', 'confirm'].includes(a)) return; // on laisse écrire
     if (typing && a === 'back' && e.key === 'Backspace') return;
@@ -171,6 +173,7 @@
     if (typing && a === 'confirm') { Input.onAction('input-enter'); return; }
     fire(a);
   });
+  document.addEventListener('keyup', (e) => { if (KEYMAP[e.key] === 'confirm') Input.onRelease('confirm'); });
   document.addEventListener('mousemove', () => {
     if (Input.mode !== 'kbd' && Input._lastPadAt && Date.now() - Input._lastPadAt > 1500) {
       Input.mode = 'kbd';
@@ -224,6 +227,7 @@
       for (const i of Object.keys(btn)) {
         const down = b(+i);
         if (down && !prevBtn[i]) fire(btn[i]);
+        if (!down && prevBtn[i] && btn[i] === 'confirm') Input.onRelease('confirm');
         prevBtn[i] = down;
       }
     }
