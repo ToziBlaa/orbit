@@ -99,6 +99,7 @@ jobs:
         run: bash scripts/check-version.sh
       - name: Paquet
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
           useradd -m builder
           mkdir -p /home/builder/pkg
