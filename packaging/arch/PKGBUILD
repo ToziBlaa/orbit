@@ -10,7 +10,7 @@ license=('MIT')
 depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'xdg-utils')
 makedepends=('rust' 'pkgconf')
 # L'optimisation à l'édition de liens (LTO) de makepkg casse la compilation de la bibliothèque de chiffrement
-options=('!lto')
+options=('!lto' '!debug')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/ToziBlaa/orbit/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
 

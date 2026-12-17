@@ -116,7 +116,7 @@ jobs:
           cd /home/builder/pkg
           sudo -u builder makepkg --noconfirm --nodeps
           mkdir -p "$GITHUB_WORKSPACE/out"
-          cp ./*.pkg.tar.zst "$GITHUB_WORKSPACE/out/Orbit-linux-arch-x86_64.pkg.tar.zst"
+          cp "$(ls orbit-launcher-[0-9]*.pkg.tar.zst | head -1)" "$GITHUB_WORKSPACE/out/Orbit-linux-arch-x86_64.pkg.tar.zst"
       - uses: actions/upload-artifact@v4
         with: { name: arch, path: out/* }
 
