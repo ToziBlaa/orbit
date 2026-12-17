@@ -6,7 +6,7 @@
   const G = (a, s) => Input.glyph(a, s);
 
   const S = {
-    games: [], scanning: false, enriching: 0, update: { current: '', latest: '', available: false, ready: false, can_self_update: false, error: '', checked_at: 0 }, update_checking: false, settings: { fullscreen: true }, steam_found: true, epic_found: false,
+    games: [], scanning: false, enriching: 0, update: { current: '', latest: '', available: false, ready: false, can_self_update: false, error: '', checked_at: 0 }, update_checking: false, settings: { fullscreen: false, sounds: true }, steam_found: true, epic_found: false,
     screen: 'home', prev: 'home', sel: null, detail: null,
     filter: 'all', sort: 'recent', query: '',
     add: { step: 'browse', path: '', parent: null, entries: [], loading: false, file: '', title: '', args: '', cands: [], idx: -1, busy: false },
@@ -272,6 +272,7 @@
     const u = S.update;
     const rows = [
       `<button class="setrow f" data-k="s:fs" data-autofocus data-act="fullscreen">Plein écran<span class="sw ${S.settings.fullscreen ? 'on' : ''}"></span></button>`,
+      `<button class="setrow f" data-k="s:sounds" data-act="sounds">Sons de l'interface<span class="sw ${S.settings.sounds ? 'on' : ''}"></span></button>`,
       `<button class="setrow f" data-k="s:auto" data-act="autoupdate">Mises à jour automatiques<span class="sw ${S.settings.auto_update ? 'on' : ''}"></span></button>`,
       `<button class="setrow f" data-k="s:upd" data-act="update-check">Rechercher des mises à jour<span class="d">${esc(updateStatus())}</span></button>`,
     ];
@@ -347,6 +348,7 @@
     const before = signature();
     const st = await api('/api/state');
     if (!st) return;
+    Sound.enabled = st.settings.sounds !== false;
     Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, update: st.update, update_checking: st.update_checking, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found });
     if (force || before !== signature()) {
       // On ne remplace pas ce que l'utilisateur est en train de taper
@@ -357,7 +359,8 @@
 
   // ---------------------------------------------------------------- actions
 
-  function go(to) {
+  function go(to, silent) {
+    if (to !== S.screen && !silent) Sound.play('tab');
     if (to === 'detail') { S.prev = S.screen === 'detail' ? S.prev : S.screen; }
     S.screen = to;
     S.modal = null;
@@ -366,16 +369,18 @@
   }
   function openDetail(id) {
     if (!byId(id)) return;
+    Sound.play('confirm');
     S.prev = S.screen === 'detail' ? S.prev : S.screen;
     S.detail = id;
     S.screen = 'detail';
     render({ fresh: true });
   }
   function back() {
+    if (S.modal || S.screen !== 'home') Sound.play('back');
     if (S.modal) { S.modal = null; render({ keep: true }); return; }
     if (S.screen === 'detail') { S.screen = S.prev || 'home'; render({ fresh: true, focus: 'card:' + S.detail }); return; }
     if (S.screen === 'add' && S.add.step === 'detect') { S.add.step = 'browse'; render(); return; }
-    if (S.screen !== 'home') go('home');
+    if (S.screen !== 'home') go('home', true);
   }
   // Lancer un jeu demande de maintenir la validation 1 seconde (barre de chargement), pour éviter les lancements par erreur
   const HOLD_MS = 1000;
@@ -398,7 +403,8 @@
     if (hold) return;
     el.classList.add('holding');
     hold = { id, el, key: el.dataset.k, t0: Date.now(), bar: attachBar(el, 0), timer: null };
-    hold.timer = setTimeout(() => { const h = hold; endHold(); lastHoldEnd = Date.now(); play(h.id); }, HOLD_MS);
+    Sound.holdStart(HOLD_MS);
+    hold.timer = setTimeout(() => { const h = hold; endHold(); lastHoldEnd = Date.now(); Sound.play('launch'); play(h.id); }, HOLD_MS);
   }
   function endHold() {
     if (!hold) return;
@@ -406,6 +412,7 @@
     hold.bar.remove();
     hold.el.classList.remove('holding');
     hold = null;
+    Sound.holdStop();
   }
   // L'écran peut être redessiné pendant qu'on maintient : la barre reprend où elle en était
   function restoreHold() {
@@ -496,11 +503,12 @@
     const el = e.target.closest('[data-act]');
     if (!el) return;
     const d = el.dataset;
+    if (!['play', 'back', 'go', 'card', 'detail', 'fullscreen', 'sounds', 'autoupdate'].includes(d.act)) Sound.play('confirm');
     switch (d.act) {
       case 'go': go(d.to); break;
       case 'back': back(); break;
       case 'play': // un simple clic ne lance pas : il faut maintenir
-        if (Date.now() - lastHoldEnd > 700) toast('Maintiens le bouton 1 seconde pour lancer le jeu');
+        if (Date.now() - lastHoldEnd > 700) { Sound.play('denied'); toast('Maintiens le bouton 1 seconde pour lancer le jeu'); }
         break;
       case 'detail': openDetail(d.id); break;
       case 'card': {
@@ -526,9 +534,10 @@
       case 'm-no': S.modal = null; render({ keep: true }); break;
       case 'm-yes': { const id = S.modal.id; S.modal = null; api('/api/remove', { id }).then(() => { S.screen = 'library'; S.sel = null; refresh(true); }); break; }
       case 'm-search': modalSearch(); break;
-      case 'fullscreen': toggleFullscreen(); break;
+      case 'fullscreen': Sound.play(S.settings.fullscreen ? 'off' : 'on'); toggleFullscreen(); break;
+      case 'sounds': S.settings.sounds = !S.settings.sounds; Sound.enabled = S.settings.sounds; Sound.play(S.settings.sounds ? 'on' : 'off'); api('/api/sounds', { on: S.settings.sounds }); render({ keep: true }); break;
       case 'quit': api('/api/quit', {}); break;
-      case 'autoupdate': S.settings.auto_update = !S.settings.auto_update; api('/api/autoupdate', { on: S.settings.auto_update }); render({ keep: true }); break;
+      case 'autoupdate': Sound.play(S.settings.auto_update ? 'off' : 'on'); S.settings.auto_update = !S.settings.auto_update; api('/api/autoupdate', { on: S.settings.auto_update }); render({ keep: true }); break;
       case 'update-check': S.update_checking = true; render({ keep: true }); api('/api/update/check', {}).then(() => pollUntilIdle()); break;
       case 'update-apply': api('/api/update/apply', {}).then((r) => { if (!r || !r.ok) toast("Impossible d'installer la mise à jour maintenant"); }); break;
       case 'update-open': api('/api/update/open', {}); break;
@@ -544,6 +553,7 @@
     const a = document.activeElement;
     if (a && a.tagName === 'INPUT') return; // on ne coupe pas une saisie en cours
     el.focus({ preventScroll: true });
+    Sound.play('hover');
   });
   document.addEventListener('wheel', (e) => {
     const row = e.target.closest && e.target.closest('.carousel');

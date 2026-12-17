@@ -4,13 +4,15 @@
 
 # Orbit
 
-**Un launcher de jeux plein écran, pilotable entièrement à la manette.**
+**Un launcher de jeux sobre, pilotable à la manette, au clavier ou à la souris.**
 Steam, Epic et tes jeux perso au même endroit, avec leurs infos retrouvées automatiquement à partir du titre. Aucun compte, aucune clé d'API.
 
 ![Licence MIT](https://img.shields.io/badge/licence-MIT-white?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2021-white?style=flat-square&logo=rust&logoColor=black)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-white?style=flat-square)
 ![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-white?style=flat-square)
+![Linux](https://img.shields.io/badge/Linux-Ubuntu%20%C2%B7%20Debian%20%C2%B7%20Arch-white?style=flat-square)
+![macOS](https://img.shields.io/badge/macOS-exp%C3%A9rimental-white?style=flat-square)
 
 <img src="docs/accueil.png" alt="Écran d'accueil d'Orbit" width="860">
 
@@ -20,8 +22,11 @@ Steam, Epic et tes jeux perso au même endroit, avec leurs infos retrouvées aut
 
 Les launchers de chaque boutique ont leur propre interface, rarement pensée pour un canapé. Orbit les réunit dans une seule bibliothèque sobre, lisible de loin et utilisable sans clavier ni souris.
 
-- **Toute ta bibliothèque au même endroit** : jeux Steam installés, jeux Epic installés, et n'importe quel `.exe` que tu ajoutes à la main.
-- **100 % manette** : navigation à la croix directionnelle ou au stick, raccourcis sur les boutons, plein écran par défaut.
+- **Toute ta bibliothèque au même endroit** : jeux Steam installés, jeux Epic installés, et n'importe quel programme que tu ajoutes à la main (`.exe`, AppImage, `.app`, script).
+- **Manette, clavier ou souris** : navigation à la croix directionnelle ou au stick, raccourcis sur les boutons. Orbit s'ouvre dans une fenêtre ; un bouton (ou F11) passe en plein écran.
+- **Pas de lancement par erreur** : pour lancer un jeu, on maintient la validation une seconde, avec un halo qui part du centre de la jaquette.
+- **Mises à jour intégrées** : Orbit cherche les nouvelles versions et les installe au lancement suivant (désactivable).
+- **Petits sons et animations discrets**, désactivables dans les réglages.
 - **Symboles de boutons adaptés** : Xbox, PlayStation, Switch ou Steam Controller détectés tout seuls, affichés en blanc.
 - **Infos retrouvées par le titre** : genre, éditeur, année, description, jaquette et bannière.
 - **Sans clé, sans compte** : les sources sont ouvertes, donc tu peux le partager à des amis sans rien configurer.
@@ -40,13 +45,15 @@ Les launchers de chaque boutique ont leur propre interface, rarement pensée pou
 | Action | Manette (Xbox / PlayStation / Switch) | Clavier |
 | --- | --- | --- |
 | Se déplacer | Croix directionnelle ou stick gauche | Flèches |
-| Valider, jouer | A / ✕ / A (bouton de droite) | Entrée |
+| Valider | A / ✕ / A (bouton de droite) | Entrée |
+| **Lancer un jeu** | Maintenir A / ✕ une seconde | Maintenir Entrée une seconde |
 | Retour | B / ○ / B | Échap |
 | Détails, redétecter | X / □ / Y | X |
 | Favori, trier | Y / △ / X | Y |
 | Changer d'onglet | LB / RB (L1 / R1, L / R) | Q / E |
 | Changer de source | LT / RT (L2 / R2, ZL / ZR) | Page ↑ / Page ↓ |
-| Plein écran | | F11 |
+| Plein écran | Démarrer / Options | F11 ou le bouton en haut à droite |
+| Souris | Survol = mise en avant, clic = fiche du jeu, maintenir « Jouer » = lancer, molette = rangée, bouton précédent = retour | |
 
 ## Comment sont trouvées les informations
 
@@ -61,9 +68,21 @@ Pour chaque jeu, plusieurs correspondances sont proposées avec un pourcentage d
 
 ## Installation
 
-Il n'y a pas encore de version précompilée : il faut compiler le projet.
+Les versions précompilées sont sur la page [Releases](https://github.com/ToziBlaa/orbit/releases) (à partir de la première version publiée).
 
-**Prérequis** : Windows 10 ou 11 avec WebView2 (déjà présent sur Windows 11), et [Rust](https://rustup.rs).
+| Système | Fichier | Remarque |
+| --- | --- | --- |
+| Windows 10 / 11 | `Orbit-windows-x64.exe` | Programme unique, à lancer directement. Windows SmartScreen peut avertir : le programme n'est pas signé. |
+| Ubuntu, Debian et dérivés | `Orbit-linux-amd64.deb` | `sudo apt install ./Orbit-linux-amd64.deb` |
+| Linux (toutes distributions) | `Orbit-linux-x86_64.AppImage` | `chmod +x` puis lancer. Se met à jour tout seul. |
+| Arch Linux | `Orbit-linux-arch-x86_64.pkg.tar.zst` | `sudo pacman -U` sur le fichier, ou `makepkg -si` avec `packaging/arch/PKGBUILD`. |
+| macOS (expérimental) | `Orbit-macos-universal.dmg` | Non signé : clic droit puis Ouvrir, ou `xattr -cr /Applications/Orbit.app`. Jamais testé sur un vrai Mac. |
+
+Sous Windows et en AppImage, Orbit se met à jour seul : il cherche une nouvelle version au démarrage, la télécharge, vérifie son empreinte et l'installe au lancement suivant. Pour les autres formats il prévient et ouvre la page de téléchargement. Réglages : « Mises à jour automatiques » et « Rechercher des mises à jour ».
+
+### Compiler soi-même
+
+**Windows** : WebView2 (déjà présent sur Windows 11) et [Rust](https://rustup.rs).
 
 ```powershell
 git clone https://github.com/ToziBlaa/orbit.git
@@ -71,7 +90,18 @@ cd orbit
 .\construire.bat
 ```
 
-`construire.bat` produit `Orbit.exe` (la fenêtre) et `orbit-cli.exe` (outil en ligne de commande) à la racine du projet. Lance `Orbit.exe`. Les données (bibliothèque, images) sont enregistrées dans le dossier `data` à côté du programme, ce qui permet de déplacer Orbit ou de le copier sur une clé USB.
+`construire.bat` produit `Orbit.exe` (la fenêtre) et `orbit-cli.exe` (outil en ligne de commande) à la racine du projet. Les données (bibliothèque, images) sont enregistrées dans le dossier `data` à côté du programme, ce qui permet de le copier sur une clé USB.
+
+**Linux** : installer Rust et les bibliothèques de la fenêtre, puis `cargo build --release`.
+
+```bash
+# Debian / Ubuntu
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libsoup-3.0-dev
+# Arch
+sudo pacman -S base-devel webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg libsoup3
+```
+
+Les données sont dans `~/.local/share/orbit` (Linux) ou `~/Library/Application Support/Orbit` (macOS).
 
 ## Pour les développeurs
 
@@ -80,15 +110,17 @@ Le moteur est une bibliothèque Rust, la fenêtre est une fenêtre [Tauri 2](htt
 ```
 src/
   steam.rs       lecture de Steam (registre, libraryfolders.vdf, appmanifest, temps de jeu)
-  epic.rs        lecture des manifestes d'Epic Games Launcher
+  epic.rs        lecture d'Epic Games Launcher (journal des installations récent, manifestes classiques)
+  updater.rs     mises à jour depuis les Releases GitHub (téléchargement vérifié, installation au lancement)
   meta.rs        recherche par titre : Steam, Wikipédia, Wikidata, score de confiance
   launch.rs      lancement (steam://, com.epicgames.launcher://, exécutable)
   app.rs         bibliothèque, analyse en arrière-plan, sauvegarde atomique
   server.rs      API JSON locale et fichiers de l'interface
-  main.rs        fenêtre Tauri en plein écran
+  main.rs        fenêtre Tauri (fenêtrée, plein écran en option)
   bin/orbit-cli.rs   serve, scan, search, guess
 ui/
   input.js       manette (Gamepad API), clavier, navigation spatiale, symboles
+  sound.js       petits sons synthétisés
   app.js         écrans et logique
   app.css        styles
 ```
@@ -107,12 +139,19 @@ Variables utiles : `ORBIT_DATA` (dossier des données) et `ORBIT_UI` (servir l'i
 cargo test --release
 ```
 
+## Ce qui est testé
+
+| | État |
+| --- | --- |
+| Windows 11 | Utilisé au quotidien : Steam, Epic (Among Us), manette PS5 en USB, souris, clavier. |
+| Ubuntu 24.04, Debian 13, Arch | Compilation, tests et test de fumée dans de vraies installations ; fenêtre vue sous Ubuntu avec de vrais jeux Steam. Pas de manette testée sous Linux. |
+| macOS | Compilé et testé par l'intégration continue uniquement, jamais lancé sur un Mac. |
+| Manettes Xbox, Switch, Steam Controller | Détection écrite d'après les identifiants des manettes, pas encore essayée avec le vrai matériel. |
+
 ## Limites connues
 
-- **Windows uniquement** pour l'instant.
-- **Epic Games** : la lecture des manifestes est écrite d'après leur format mais n'a pas encore été testée sur une installation réelle.
-- **Manette** : la détection et les symboles reposent sur la Gamepad API du navigateur intégré ; ils n'ont été vérifiés qu'au clavier.
 - **Pas de clavier à l'écran** : la saisie de texte (recherche, titre, options de lancement) se fait au clavier.
+- **Epic sous Linux** : l'Epic Games Launcher n'existe pas sous Linux, seuls Steam et les jeux ajoutés à la main sont pris en charge.
 - **Jeux non Steam** : seule une jaquette est récupérée, pas de bannière ni de logo.
 - Les utilitaires Steam (comme Lossless Scaling) apparaissent comme des jeux ; tu peux les retirer depuis leur fiche.
 - L'API du magasin Steam n'est pas documentée officiellement et peut changer.

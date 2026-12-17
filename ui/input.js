@@ -123,7 +123,7 @@
       const score = along + across * 3;
       if (score < bestScore) { bestScore = score; best = el; }
     }
-    if (best) focusEl(best);
+    if (best) { focusEl(best); Sound.play('move'); }
   }
   Input.move = move;
 

@@ -99,6 +99,11 @@ impl App {
         self.window_cmd(WindowCmd::Fullscreen(on));
     }
 
+    pub fn set_sounds(&self, on: bool) {
+        self.settings.lock().unwrap().sounds = on;
+        self.save_settings();
+    }
+
     pub fn set_auto_update(&self, on: bool) {
         self.settings.lock().unwrap().auto_update = on;
         self.save_settings();

@@ -18,7 +18,7 @@ fn main() {
             // La fenêtre affiche la même interface que le mode navigateur, sur un port libre
             let address = orbit::server::start(app.clone(), 0)?;
             let allowed = format!("{address}/");
-            let window = WebviewWindowBuilder::new(tauri_app, "main", WebviewUrl::External(address.parse()?))
+            let builder = WebviewWindowBuilder::new(tauri_app, "main", WebviewUrl::External(address.parse()?))
                 .title("Orbit")
                 .inner_size(1280.0, 720.0)
                 .center()
@@ -27,8 +27,11 @@ fn main() {
                 // Laisse le glisser-déposer à la page
                 .disable_drag_drop_handler()
                 // La fenêtre reste sur le launcher
-                .on_navigation(move |url| url.as_str().starts_with(&allowed))
-                .build()?;
+                .on_navigation(move |url| url.as_str().starts_with(&allowed));
+            // Les sons de l'interface doivent pouvoir jouer dès qu'on touche à la manette (sans clic ni touche d'abord)
+            #[cfg(windows)]
+            let builder = builder.additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required");
+            let window = builder.build()?;
             let handle = tauri_app.handle().clone();
             std::thread::spawn(move || {
                 for cmd in rx {

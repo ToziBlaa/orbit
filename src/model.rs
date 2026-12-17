@@ -97,6 +97,9 @@ pub struct Settings {
     /// Cherche et télécharge les mises à jour au démarrage (installées au lancement suivant)
     #[serde(default = "yes")]
     pub auto_update: bool,
+    /// Petits sons dans l'interface
+    #[serde(default = "yes")]
+    pub sounds: bool,
 }
 
 /// 1 : plein écran par défaut ; 2 : fenêtré par défaut.
@@ -108,7 +111,7 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { fullscreen: false, v: SETTINGS_VERSION, auto_update: true }
+        Settings { fullscreen: false, v: SETTINGS_VERSION, auto_update: true, sounds: true }
     }
 }
 
