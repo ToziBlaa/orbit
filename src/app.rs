@@ -1,0 +1,341 @@
+//! État du launcher : bibliothèque, réglages, analyse des jeux installés.
+
+use crate::model::*;
+use crate::{epic, launch, meta, paths, steam};
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+
+/// Ordres adressés à la fenêtre (le moteur n'y touche pas directement).
+pub enum WindowCmd {
+    Fullscreen(bool),
+    Quit,
+}
+
+pub struct App {
+    lib: Mutex<Library>,
+    settings: Mutex<Settings>,
+    scanning: AtomicBool,
+    enriching: AtomicUsize,
+    window: Mutex<Option<Sender<WindowCmd>>>,
+}
+
+#[derive(Serialize)]
+pub struct GameView {
+    #[serde(flatten)]
+    game: Game,
+    safe_id: String,
+}
+
+#[derive(Serialize)]
+pub struct StateView {
+    games: Vec<GameView>,
+    scanning: bool,
+    enriching: usize,
+    settings: Settings,
+    steam_found: bool,
+    epic_found: bool,
+}
+
+fn fnv(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.to_lowercase().bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+impl App {
+    pub fn new() -> Arc<App> {
+        let lib = std::fs::read_to_string(paths::library_file())
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        let settings = std::fs::read_to_string(paths::settings_file())
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        Arc::new(App {
+            lib: Mutex::new(lib),
+            settings: Mutex::new(settings),
+            scanning: AtomicBool::new(false),
+            enriching: AtomicUsize::new(0),
+            window: Mutex::new(None),
+        })
+    }
+
+    pub fn set_window_channel(&self, tx: Sender<WindowCmd>) {
+        *self.window.lock().unwrap() = Some(tx);
+    }
+
+    pub fn window_cmd(&self, cmd: WindowCmd) {
+        if let Some(tx) = self.window.lock().unwrap().as_ref() {
+            let _ = tx.send(cmd);
+        }
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.settings.lock().unwrap().clone()
+    }
+
+    pub fn set_fullscreen(&self, on: bool) {
+        self.settings.lock().unwrap().fullscreen = on;
+        self.save_settings();
+        self.window_cmd(WindowCmd::Fullscreen(on));
+    }
+
+    fn save_settings(&self) {
+        let _ = std::fs::create_dir_all(paths::data_dir());
+        if let Ok(t) = serde_json::to_string_pretty(&*self.settings.lock().unwrap()) {
+            let _ = std::fs::write(paths::settings_file(), t);
+        }
+    }
+
+    fn save(&self) {
+        let _ = std::fs::create_dir_all(paths::data_dir());
+        let text = serde_json::to_string_pretty(&*self.lib.lock().unwrap());
+        if let Ok(t) = text {
+            // Écriture dans un fichier voisin puis renommage : jamais de bibliothèque à moitié écrite
+            let tmp = paths::data_dir().join("library.json.tmp");
+            if std::fs::write(&tmp, t).is_ok() {
+                let _ = std::fs::rename(&tmp, paths::library_file());
+            }
+        }
+    }
+
+    pub fn state(&self) -> StateView {
+        let games = self
+            .lib
+            .lock()
+            .unwrap()
+            .games
+            .iter()
+            .filter(|g| g.installed && !g.hidden)
+            .map(|g| GameView { safe_id: paths::safe_id(&g.id), game: g.clone() })
+            .collect();
+        StateView {
+            games,
+            scanning: self.scanning.load(Ordering::Relaxed),
+            enriching: self.enriching.load(Ordering::Relaxed),
+            settings: self.settings(),
+            steam_found: steam::steam_root().is_some(),
+            epic_found: std::path::Path::new(&std::env::var("PROGRAMDATA").unwrap_or_default())
+                .join("Epic")
+                .join("EpicGamesLauncher")
+                .is_dir(),
+        }
+    }
+
+    pub fn game(&self, id: &str) -> Option<Game> {
+        self.lib.lock().unwrap().games.iter().find(|g| g.id == id).cloned()
+    }
+
+    fn with_game<R>(&self, id: &str, f: impl FnOnce(&mut Game) -> R) -> Option<R> {
+        let r = self.lib.lock().unwrap().games.iter_mut().find(|g| g.id == id).map(f);
+        if r.is_some() {
+            self.save();
+        }
+        r
+    }
+
+    /// Relit Steam et Epic, met la bibliothèque à jour (sans rien perdre des réglages).
+    pub fn scan(&self) {
+        let steam_games = steam::scan();
+        let epic_games = epic::scan();
+        let now = paths::now();
+        {
+            let mut lib = self.lib.lock().unwrap();
+            for g in lib.games.iter_mut().filter(|g| g.source != "custom") {
+                g.installed = false;
+            }
+            for s in steam_games {
+                let id = format!("steam:{}", s.appid);
+                let secs = s.playtime_min * 60;
+                if let Some(g) = lib.games.iter_mut().find(|g| g.id == id) {
+                    g.installed = true;
+                    g.install_dir = s.install_dir;
+                    g.play_seconds = g.play_seconds.max(secs);
+                    g.last_played = g.last_played.max(s.last_played);
+                } else {
+                    lib.games.push(Game {
+                        id,
+                        title: s.name,
+                        source: "steam".into(),
+                        launch: Launch::Steam { appid: s.appid },
+                        install_dir: s.install_dir,
+                        meta: Meta::default(),
+                        last_played: s.last_played,
+                        play_seconds: secs,
+                        favorite: false,
+                        hidden: false,
+                        added: now,
+                        installed: true,
+                    });
+                }
+            }
+            for e in epic_games {
+                let id = format!("epic:{}", e.app_name);
+                if let Some(g) = lib.games.iter_mut().find(|g| g.id == id) {
+                    g.installed = true;
+                    g.install_dir = e.install_dir;
+                    g.launch = Launch::Epic { app_name: e.app_name, uri: e.uri };
+                } else {
+                    lib.games.push(Game {
+                        id,
+                        title: e.title,
+                        source: "epic".into(),
+                        launch: Launch::Epic { app_name: e.app_name, uri: e.uri },
+                        install_dir: e.install_dir,
+                        meta: Meta::default(),
+                        last_played: 0,
+                        play_seconds: 0,
+                        favorite: false,
+                        hidden: false,
+                        added: now,
+                        installed: true,
+                    });
+                }
+            }
+        }
+        self.save();
+    }
+
+    /// Analyse en tâche de fond, puis recherche des métadonnées manquantes.
+    pub fn scan_in_background(self: &Arc<Self>) {
+        if self.scanning.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let app = self.clone();
+        std::thread::spawn(move || {
+            app.scan();
+            app.scanning.store(false, Ordering::SeqCst);
+            app.enrich_missing();
+        });
+    }
+
+    /// Cherche les métadonnées des jeux qui n'en ont pas encore.
+    pub fn enrich_missing(self: &Arc<Self>) {
+        let todo: Vec<String> = self
+            .lib
+            .lock()
+            .unwrap()
+            .games
+            .iter()
+            .filter(|g| g.installed && g.source != "custom" && g.meta.provider.is_empty())
+            .map(|g| g.id.clone())
+            .collect();
+        if todo.is_empty() || self.enriching.load(Ordering::SeqCst) > 0 {
+            return;
+        }
+        self.enriching.store(todo.len(), Ordering::SeqCst);
+        let app = self.clone();
+        std::thread::spawn(move || {
+            for id in todo {
+                if let Some(mut g) = app.game(&id) {
+                    if !meta::enrich(&mut g) {
+                        // Rien trouvé : on le note pour ne pas réessayer à chaque démarrage
+                        g.meta.provider = "none".into();
+                    }
+                    app.with_game(&id, |slot| slot.meta = g.meta.clone());
+                }
+                app.enriching.fetch_sub(1, Ordering::SeqCst);
+            }
+        });
+    }
+
+    pub fn launch(self: &Arc<Self>, id: &str) -> Result<(), String> {
+        let game = self.game(id).ok_or("jeu inconnu")?;
+        let child = launch::launch(&game)?;
+        let start = paths::now();
+        self.with_game(id, |g| g.last_played = start);
+        if let Some(mut child) = child {
+            let app = self.clone();
+            let id = id.to_string();
+            std::thread::spawn(move || {
+                let _ = child.wait();
+                let secs = paths::now().saturating_sub(start);
+                app.with_game(&id, |g| g.play_seconds += secs);
+            });
+        }
+        Ok(())
+    }
+
+    pub fn toggle_favorite(&self, id: &str) {
+        self.with_game(id, |g| g.favorite = !g.favorite);
+    }
+
+    pub fn edit(&self, id: &str, title: Option<String>, args: Option<String>) {
+        self.with_game(id, |g| {
+            if let Some(t) = title.filter(|t| !t.trim().is_empty()) {
+                g.title = t.trim().to_string();
+            }
+            if let (Some(a), Launch::Exe { args, .. }) = (args, &mut g.launch) {
+                *args = a;
+            }
+        });
+    }
+
+    /// Retire un jeu de la bibliothèque : les jeux ajoutés à la main disparaissent de la liste,
+    /// les autres sont seulement masqués. Aucun fichier du jeu n'est touché.
+    pub fn remove(&self, id: &str) {
+        {
+            let mut lib = self.lib.lock().unwrap();
+            if let Some(pos) = lib.games.iter().position(|g| g.id == id) {
+                if lib.games[pos].source == "custom" {
+                    lib.games.remove(pos);
+                } else {
+                    lib.games[pos].hidden = true;
+                }
+            }
+        }
+        self.save();
+    }
+
+    pub fn apply(&self, id: &str, cand: &Candidate) -> Option<Game> {
+        let mut g = self.game(id)?;
+        meta::apply(&mut g, cand);
+        self.with_game(id, |slot| slot.meta = g.meta.clone());
+        self.game(id)
+    }
+
+    /// Ajoute (ou met à jour) un jeu à partir de son exécutable.
+    pub fn add_custom(&self, path: &str, title: &str, args: &str, cand: Option<Candidate>) -> Result<Game, String> {
+        if !std::path::Path::new(path).is_file() {
+            return Err("ce fichier n'existe pas".into());
+        }
+        let id = format!("custom:{:016x}", fnv(path));
+        let title = if title.trim().is_empty() { meta::guess_title(path) } else { title.trim().to_string() };
+        {
+            let mut lib = self.lib.lock().unwrap();
+            let workdir = std::path::Path::new(path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default();
+            let launch = Launch::Exe { path: path.into(), args: args.into(), workdir: workdir.clone() };
+            if let Some(g) = lib.games.iter_mut().find(|g| g.id == id) {
+                g.title = title;
+                g.launch = launch;
+            } else {
+                lib.games.push(Game {
+                    id: id.clone(),
+                    title,
+                    source: "custom".into(),
+                    launch,
+                    install_dir: workdir,
+                    meta: Meta::default(),
+                    last_played: 0,
+                    play_seconds: 0,
+                    favorite: false,
+                    hidden: false,
+                    added: paths::now(),
+                    installed: true,
+                });
+            }
+        }
+        self.save();
+        match cand {
+            Some(c) => self.apply(&id, &c),
+            None => self.game(&id),
+        }
+        .ok_or_else(|| "ajout impossible".to_string())
+    }
+}

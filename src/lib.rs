@@ -1,0 +1,12 @@
+//! Moteur d'Orbit : lecture de Steam et Epic, jeux perso, métadonnées, lancement et API locale.
+//! Utilisé par la fenêtre (main.rs) et par la ligne de commande (bin/orbit-cli.rs).
+
+pub mod app;
+pub mod epic;
+pub mod launch;
+pub mod meta;
+pub mod model;
+pub mod paths;
+pub mod server;
+pub mod steam;
+pub mod vdf;

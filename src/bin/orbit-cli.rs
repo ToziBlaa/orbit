@@ -1,0 +1,53 @@
+//! Orbit en ligne de commande : sert à tester sans fenêtre.
+//!   orbit-cli serve [port]     interface dans un navigateur (http://127.0.0.1:port)
+//!   orbit-cli scan             liste les jeux Steam et Epic installés
+//!   orbit-cli search <titre>   cherche des métadonnées
+//!   orbit-cli guess <exe>      devine le titre d'un exécutable
+
+use orbit::{app::App, epic, meta, steam};
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(|s| s.as_str()) {
+        Some("serve") => {
+            let port: u16 = args.get(1).and_then(|p| p.parse().ok()).unwrap_or(7878);
+            let app = App::new();
+            match orbit::server::start(app, port) {
+                Ok(addr) => {
+                    println!("Orbit : {addr}  (Ctrl+C pour arrêter)");
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_secs(3600));
+                    }
+                }
+                Err(e) => eprintln!("Impossible de démarrer : {e}"),
+            }
+        }
+        Some("scan") => {
+            println!("Steam : {}", steam::steam_root().map(|p| p.display().to_string()).unwrap_or("introuvable".into()));
+            for g in steam::scan() {
+                println!("  [steam {}] {}  ({} min)", g.appid, g.name, g.playtime_min);
+            }
+            let epic = epic::scan();
+            println!("Epic : {} jeu(x)", epic.len());
+            for g in epic {
+                println!("  [epic {}] {}", g.app_name, g.title);
+            }
+        }
+        Some("search") => {
+            let title = args[1..].join(" ");
+            for c in meta::search(&title) {
+                println!(
+                    "{:>3.0} %  [{}] {} ({}) – {} – {}",
+                    c.score * 100.0,
+                    c.provider,
+                    c.title,
+                    c.year.map(|y| y.to_string()).unwrap_or("?".into()),
+                    c.developer,
+                    c.genres.join(", ")
+                );
+            }
+        }
+        Some("guess") => println!("{}", meta::guess_title(&args[1..].join(" "))),
+        _ => println!("Usage : orbit-cli serve [port] | scan | search <titre> | guess <exe>"),
+    }
+}

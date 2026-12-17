@@ -1,0 +1,41 @@
+// Pas de console derrière la fenêtre
+#![windows_subsystem = "windows"]
+
+use orbit::app::{App, WindowCmd};
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+fn main() {
+    let app = App::new();
+    tauri::Builder::default()
+        .setup(move |tauri_app| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            app.set_window_channel(tx);
+            // La fenêtre affiche la même interface que le mode navigateur, sur un port libre
+            let address = orbit::server::start(app.clone(), 0)?;
+            let allowed = format!("{address}/");
+            let window = WebviewWindowBuilder::new(tauri_app, "main", WebviewUrl::External(address.parse()?))
+                .title("Orbit")
+                .inner_size(1600.0, 900.0)
+                .min_inner_size(960.0, 540.0)
+                .fullscreen(app.settings().fullscreen)
+                // Laisse le glisser-déposer à la page
+                .disable_drag_drop_handler()
+                // La fenêtre reste sur le launcher
+                .on_navigation(move |url| url.as_str().starts_with(&allowed))
+                .build()?;
+            let handle = tauri_app.handle().clone();
+            std::thread::spawn(move || {
+                for cmd in rx {
+                    match cmd {
+                        WindowCmd::Fullscreen(on) => {
+                            let _ = window.set_fullscreen(on);
+                        }
+                        WindowCmd::Quit => handle.exit(0),
+                    }
+                }
+            });
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("impossible d'ouvrir la fenêtre");
+}

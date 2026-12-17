@@ -1,0 +1,439 @@
+//! Détection des métadonnées par titre, uniquement avec des sources ouvertes (aucune clé, aucun compte) :
+//! - le magasin Steam (recherche + fiche, jaquettes sur le CDN de Steam) ;
+//! - Wikipédia + Wikidata en repli pour ce qui n'est pas sur Steam.
+
+use crate::model::{Art, Candidate, Game, Launch, Meta};
+use crate::{paths, steam};
+use serde_json::Value;
+use std::time::Duration;
+
+const UA: &str = "OrbitLauncher/0.1 (launcher local)";
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .user_agent(UA)
+        .build()
+        .into()
+}
+
+fn get_json(url: &str) -> Option<Value> {
+    let text = agent().get(url).call().ok()?.body_mut().read_to_string().ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn get_bytes(url: &str) -> Option<Vec<u8>> {
+    let bytes = agent().get(url).call().ok()?.body_mut().read_to_vec().ok()?;
+    // Une page d'erreur n'est pas une image
+    (bytes.len() > 500).then_some(bytes)
+}
+
+/// Encode un texte pour une adresse web.
+pub fn url_encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b' ' => out.push_str("%20"),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- titres
+
+fn normalize(s: &str) -> String {
+    let mut out = String::new();
+    let mut sep = true;
+    for c in s.chars() {
+        if c.is_alphanumeric() {
+            out.extend(c.to_lowercase());
+            sep = false;
+        } else if !sep {
+            out.push(' ');
+            sep = true;
+        }
+    }
+    out.trim().to_string()
+}
+
+fn levenshtein(a: &[char], b: &[char]) -> usize {
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let cost = if ca == cb { 0 } else { 1 };
+            cur.push((prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1));
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// Ressemblance entre deux titres, de 0 à 1.
+pub fn similarity(a: &str, b: &str) -> f32 {
+    let (a, b) = (normalize(a), normalize(b));
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    if a == b {
+        return 1.0;
+    }
+    let (ca, cb): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let ratio = 1.0 - levenshtein(&ca, &cb) as f32 / ca.len().max(cb.len()) as f32;
+    let wa: std::collections::HashSet<&str> = a.split(' ').collect();
+    let wb: std::collections::HashSet<&str> = b.split(' ').collect();
+    let inter = wa.intersection(&wb).count() as f32;
+    let union = wa.union(&wb).count() as f32;
+    (ratio * 0.65 + (inter / union) * 0.35).clamp(0.0, 0.99)
+}
+
+/// Titre probable d'un jeu d'après son exécutable et son dossier.
+pub fn guess_title(exe: &str) -> String {
+    let p = std::path::Path::new(exe);
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+    let generic = |s: &str| {
+        let n = normalize(s);
+        n.len() < 3
+            || ["game", "launcher", "start", "run", "main", "app", "client", "play", "launch", "bin", "binaries", "win64", "x64", "release"]
+                .iter()
+                .any(|g| n == *g)
+    };
+    let mut name = stem.clone();
+    if generic(&name) {
+        // On remonte les dossiers jusqu'à un nom parlant
+        let mut dir = p.parent();
+        while let Some(d) = dir {
+            let n = d.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            if !n.is_empty() && !generic(n) {
+                name = n.to_string();
+                break;
+            }
+            dir = d.parent();
+        }
+    }
+    let cleaned = clean_title(&name);
+    // Si le nettoyage ne laisse rien (ex. "Setup.exe"), on garde le nom brut plutôt qu'un titre vide
+    if cleaned.is_empty() {
+        name
+    } else {
+        cleaned
+    }
+}
+
+pub fn clean_title(raw: &str) -> String {
+    // "HollowKnight_portable" -> "Hollow Knight"
+    // On sépare les mots collés par une majuscule ("HollowKnight"), mais pas les sigles ("BeamNG")
+    let chars: Vec<char> = raw.chars().collect();
+    let mut spaced = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        if i > 0 && chars[i - 1].is_lowercase() && c.is_uppercase() && chars.get(i + 1).map_or(false, |n| n.is_lowercase()) {
+            spaced.push(' ');
+        }
+        spaced.push(if matches!(c, '_' | '.' | '-') { ' ' } else { c });
+    }
+    let noise = ["portable", "setup", "x64", "x86", "win64", "win32", "shipping", "launcher", "repack", "gog", "steam", "epic"];
+    // Retire le bruit, et les numéros de version ("v1.2.3" devient "v1 2 3" une fois les points remplacés)
+    let mut in_version = false;
+    let mut words: Vec<&str> = Vec::new();
+    for w in spaced.split_whitespace() {
+        let l = w.to_lowercase();
+        let starts_version = l.starts_with('v') && l[1..].chars().next().map_or(false, |c| c.is_ascii_digit());
+        if starts_version {
+            in_version = true;
+            continue;
+        }
+        if in_version && l.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        in_version = false;
+        if !noise.contains(&l.as_str()) {
+            words.push(w);
+        }
+    }
+    let mut t = words.join(" ");
+    // Retire ce qui est entre parenthèses ou crochets
+    while let (Some(a), Some(b)) = (t.find(|c| c == '(' || c == '['), t.find(|c| c == ')' || c == ']')) {
+        if b > a {
+            t.replace_range(a..=b, "");
+        } else {
+            break;
+        }
+    }
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn year_in(s: &str) -> Option<u32> {
+    let b: Vec<char> = s.chars().collect();
+    for i in 0..b.len().saturating_sub(3) {
+        let w: String = b[i..i + 4].iter().collect();
+        if w.chars().all(|c| c.is_ascii_digit()) {
+            let y: u32 = w.parse().ok()?;
+            if (1970..=2100).contains(&y) {
+                return Some(y);
+            }
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------- Steam
+
+fn steam_details(appid: u64) -> Option<Candidate> {
+    let v = get_json(&format!("https://store.steampowered.com/api/appdetails?appids={appid}&l=french&cc=FR"))?;
+    let d = v.get(appid.to_string())?;
+    if !d.get("success")?.as_bool()? {
+        return None;
+    }
+    let data = d.get("data")?;
+    if data.get("type").and_then(|t| t.as_str()) != Some("game") {
+        return None;
+    }
+    let list = |k: &str, f: &str| -> Vec<String> {
+        data.get(k)
+            .and_then(|a| a.as_array())
+            .map(|a| a.iter().filter_map(|x| if f.is_empty() { x.as_str() } else { x.get(f)?.as_str() }).map(String::from).collect())
+            .unwrap_or_default()
+    };
+    Some(Candidate {
+        provider: "steam".into(),
+        id: appid.to_string(),
+        title: data.get("name")?.as_str()?.to_string(),
+        year: data.get("release_date").and_then(|r| r.get("date")).and_then(|d| d.as_str()).and_then(year_in),
+        developer: list("developers", "").first().cloned().unwrap_or_default(),
+        genres: list("genres", "description"),
+        description: data.get("short_description").and_then(|s| s.as_str()).unwrap_or("").to_string(),
+        score: 0.0,
+        header_image: data.get("header_image").and_then(|s| s.as_str()).unwrap_or("").to_string(),
+    })
+}
+
+fn steam_search(title: &str) -> Vec<Candidate> {
+    let url = format!("https://store.steampowered.com/api/storesearch/?term={}&l=french&cc=FR", url_encode(title));
+    let Some(v) = get_json(&url) else { return Vec::new() };
+    let ids: Vec<u64> = v
+        .get("items")
+        .and_then(|i| i.as_array())
+        .map(|a| a.iter().filter_map(|x| x.get("id")?.as_u64()).take(5).collect())
+        .unwrap_or_default();
+    let mut out: Vec<Candidate> = std::thread::scope(|s| {
+        let hs: Vec<_> = ids.iter().map(|&id| s.spawn(move || steam_details(id))).collect();
+        hs.into_iter().filter_map(|h| h.join().ok().flatten()).collect()
+    });
+    for c in &mut out {
+        c.score = similarity(title, &c.title);
+    }
+    out
+}
+
+// ---------------------------------------------------------------- Wikipédia / Wikidata
+
+fn wikidata_ids(claims: &Value, prop: &str) -> Vec<String> {
+    claims
+        .get(prop)
+        .and_then(|a| a.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.pointer("/mainsnak/datavalue/value/id")?.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn wiki_search(title: &str) -> Vec<Candidate> {
+    let q = format!("{title} video game");
+    let url = format!(
+        "https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch={}&gsrlimit=4\
+         &prop=extracts|pageimages|pageprops&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=600&ppprop=wikibase_item",
+        url_encode(&q)
+    );
+    let Some(v) = get_json(&url) else { return Vec::new() };
+    let Some(pages) = v.pointer("/query/pages").and_then(|p| p.as_object()) else { return Vec::new() };
+    let mut pages: Vec<&Value> = pages.values().collect();
+    pages.sort_by_key(|p| p.get("index").and_then(|i| i.as_u64()).unwrap_or(99));
+
+    let qids: Vec<String> = pages
+        .iter()
+        .filter_map(|p| p.pointer("/pageprops/wikibase_item")?.as_str().map(String::from))
+        .collect();
+    if qids.is_empty() {
+        return Vec::new();
+    }
+    let ents = get_json(&format!(
+        "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=claims&ids={}",
+        qids.join("|")
+    ));
+    let entity = |q: &str| ents.as_ref().and_then(|e| e.pointer(&format!("/entities/{q}/claims")));
+
+    // Libellés des genres et développeurs
+    let mut label_ids: Vec<String> = Vec::new();
+    for q in &qids {
+        if let Some(c) = entity(q) {
+            label_ids.extend(wikidata_ids(c, "P136").into_iter().take(3));
+            label_ids.extend(wikidata_ids(c, "P178").into_iter().take(1));
+        }
+    }
+    label_ids.sort();
+    label_ids.dedup();
+    let labels = if label_ids.is_empty() {
+        None
+    } else {
+        get_json(&format!(
+            "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=labels&languages=fr|en&ids={}",
+            label_ids.join("|")
+        ))
+    };
+    let label = |id: &str| -> Option<String> {
+        let l = labels.as_ref()?.pointer(&format!("/entities/{id}/labels"))?;
+        l.pointer("/fr/value").or_else(|| l.pointer("/en/value"))?.as_str().map(String::from)
+    };
+
+    let mut out = Vec::new();
+    for p in pages {
+        let Some(q) = p.pointer("/pageprops/wikibase_item").and_then(|x| x.as_str()) else { continue };
+        let Some(claims) = entity(q) else { continue };
+        // Un jeu vidéo a au moins un genre ou un développeur ; sinon c'est une autre page
+        let genres: Vec<String> = wikidata_ids(claims, "P136").iter().take(3).filter_map(|g| label(g)).collect();
+        let developer = wikidata_ids(claims, "P178").first().and_then(|d| label(d)).unwrap_or_default();
+        if genres.is_empty() && developer.is_empty() {
+            continue;
+        }
+        let year = claims
+            .get("P577")
+            .and_then(|a| a.as_array())
+            .and_then(|a| a.first())
+            .and_then(|c| c.pointer("/mainsnak/datavalue/value/time")?.as_str().map(String::from))
+            .and_then(|t| year_in(&t));
+        let page_title = p.get("title").and_then(|t| t.as_str()).unwrap_or("");
+        let shown = page_title.split(" (").next().unwrap_or(page_title).to_string();
+        out.push(Candidate {
+            provider: "wikipedia".into(),
+            id: q.to_string(),
+            score: similarity(title, &shown),
+            title: shown,
+            year,
+            developer,
+            genres,
+            description: p.get("extract").and_then(|e| e.as_str()).unwrap_or("").to_string(),
+            header_image: p.pointer("/thumbnail/source").and_then(|s| s.as_str()).unwrap_or("").to_string(),
+        });
+    }
+    out
+}
+
+// ---------------------------------------------------------------- API publique
+
+/// Cherche un jeu par titre. Steam d'abord ; Wikipédia si Steam ne trouve pas de correspondance sûre.
+pub fn search(title: &str) -> Vec<Candidate> {
+    if normalize(title).len() < 2 {
+        return Vec::new();
+    }
+    let mut all = steam_search(title);
+    let best = all.iter().map(|c| c.score).fold(0.0_f32, f32::max);
+    if best < 0.8 {
+        all.extend(wiki_search(title));
+    }
+    all.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    // On écarte les résultats sans rapport, sauf s'il n'y a rien d'autre
+    let keep = all.iter().filter(|c| c.score >= 0.35).count().max(all.len().min(3));
+    all.truncate(keep.min(6));
+    all
+}
+
+fn save_art(game_id: &str, name: &str, bytes: &[u8]) -> bool {
+    let dir = paths::art_dir().join(paths::safe_id(game_id));
+    std::fs::create_dir_all(&dir).is_ok() && std::fs::write(dir.join(name), bytes).is_ok()
+}
+
+fn download_steam_art(game_id: &str, appid: u64, fallback_header: &str) -> Art {
+    let cdn = format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}");
+    let (c_cover, c_hero, c_logo) = steam::cached_art(appid);
+    let local = |p: Option<std::path::PathBuf>| p.and_then(|p| std::fs::read(p).ok());
+
+    let cover = local(c_cover)
+        .or_else(|| get_bytes(&format!("{cdn}/library_600x900_2x.jpg")))
+        .or_else(|| get_bytes(&format!("{cdn}/library_600x900.jpg")))
+        .or_else(|| (!fallback_header.is_empty()).then(|| get_bytes(fallback_header)).flatten())
+        .or_else(|| get_bytes(&format!("{cdn}/header.jpg")));
+    let hero = local(c_hero).or_else(|| get_bytes(&format!("{cdn}/library_hero.jpg")));
+    let logo = local(c_logo).or_else(|| get_bytes(&format!("{cdn}/logo.png")));
+    Art {
+        cover: cover.map_or(false, |b| save_art(game_id, "cover.jpg", &b)),
+        hero: hero.map_or(false, |b| save_art(game_id, "hero.jpg", &b)),
+        logo: logo.map_or(false, |b| save_art(game_id, "logo.png", &b)),
+    }
+}
+
+/// Fiche Steam d'un jeu dont on connaît l'identifiant.
+pub fn steam_candidate(appid: u64) -> Option<Candidate> {
+    steam_details(appid)
+}
+
+/// Applique un résultat de recherche à un jeu : informations et images.
+pub fn apply(game: &mut Game, c: &Candidate) {
+    let art = match c.provider.as_str() {
+        "steam" => c.id.parse::<u64>().map(|id| download_steam_art(&game.id, id, &c.header_image)).unwrap_or_default(),
+        _ => {
+            let cover = (!c.header_image.is_empty()).then(|| get_bytes(&c.header_image)).flatten();
+            Art { cover: cover.map_or(false, |b| save_art(&game.id, "cover.jpg", &b)), hero: false, logo: false }
+        }
+    };
+    game.meta = Meta {
+        genres: c.genres.clone(),
+        developer: c.developer.clone(),
+        year: c.year,
+        description: c.description.clone(),
+        provider: c.provider.clone(),
+        provider_id: c.id.clone(),
+        confidence: c.score,
+        art,
+    };
+}
+
+/// Complète un jeu Steam ou Epic qui n'a pas encore de métadonnées. Renvoie vrai si quelque chose a changé.
+pub fn enrich(game: &mut Game) -> bool {
+    if !game.meta.provider.is_empty() {
+        return false;
+    }
+    let cand = match &game.launch {
+        Launch::Steam { appid } => steam_candidate(*appid).map(|mut c| {
+            c.score = 1.0;
+            c
+        }),
+        _ => search(&game.title).into_iter().find(|c| c.score >= 0.85),
+    };
+    match cand {
+        Some(c) => {
+            apply(game, &c);
+            true
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nettoie_les_noms_de_fichiers() {
+        assert_eq!(clean_title("HollowKnight_portable"), "Hollow Knight");
+        assert_eq!(clean_title("hollow_knight"), "hollow knight");
+        assert_eq!(clean_title("BeamNG.drive"), "BeamNG drive");
+        assert_eq!(clean_title("Some.Game.v1.2.3 (GOG)"), "Some Game");
+    }
+
+    #[test]
+    fn devine_le_titre_depuis_le_dossier() {
+        assert_eq!(guess_title("D:\\Jeux\\HollowKnight_portable\\game.exe"), "Hollow Knight");
+        assert_eq!(guess_title("D:\\Jeux\\Celeste\\Celeste.exe"), "Celeste");
+    }
+
+    #[test]
+    fn compare_les_titres() {
+        assert!(similarity("Hollow Knight", "hollow knight") > 0.99);
+        assert!(similarity("Hollow Knight", "Hollow Knight: Silksong") < 0.85);
+        assert!(similarity("BeamNG drive", "BeamNG.drive") > 0.9);
+    }
+}

@@ -1,0 +1,274 @@
+//! Petit serveur local : sert l'interface et l'API JSON.
+//! La fenêtre l'affiche, et en mode navigateur (`orbit-cli serve`) on peut aussi l'ouvrir dans un navigateur.
+
+use crate::app::{App, WindowCmd};
+use crate::model::Candidate;
+use crate::{meta, paths};
+use include_dir::{include_dir, Dir};
+use serde_json::{json, Value};
+use std::io::Read;
+use std::sync::Arc;
+use tiny_http::{Header, Method, Request, Response, Server};
+
+static UI: Dir = include_dir!("$CARGO_MANIFEST_DIR/ui");
+
+enum Resp {
+    Json(u16, Value),
+    Bytes(&'static str, Vec<u8>),
+    NotFound,
+}
+
+/// Démarre le serveur sur 127.0.0.1 (port 0 = au choix) et renvoie son adresse.
+pub fn start(app: Arc<App>, port: u16) -> Result<String, String> {
+    let server = Server::http(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    let addr = server.server_addr().to_ip().ok_or("adresse introuvable")?;
+    std::thread::spawn(move || {
+        for req in server.incoming_requests() {
+            let app = app.clone();
+            std::thread::spawn(move || handle(app, req));
+        }
+    });
+    Ok(format!("http://{addr}"))
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' if i + 2 < b.len() => {
+                if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+                out.push(b'%');
+                i += 1;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn query_param(query: &str, key: &str) -> String {
+    query
+        .split('&')
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| percent_decode(v))
+        .unwrap_or_default()
+}
+
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "json" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        _ => "application/octet-stream",
+    }
+}
+
+fn static_file(path: &str) -> Resp {
+    let rel = path.trim_start_matches('/');
+    let rel = if rel.is_empty() { "index.html" } else { rel };
+    if rel.contains("..") {
+        return Resp::NotFound;
+    }
+    let ct = content_type(rel);
+    // ORBIT_UI : lit l'interface depuis le disque (pratique pour la retoucher sans recompiler)
+    if let Ok(dir) = std::env::var("ORBIT_UI") {
+        return std::fs::read(std::path::Path::new(&dir).join(rel)).map(|b| Resp::Bytes(ct, b)).unwrap_or(Resp::NotFound);
+    }
+    UI.get_file(rel).map(|f| Resp::Bytes(ct, f.contents().to_vec())).unwrap_or(Resp::NotFound)
+}
+
+fn art_file(path: &str) -> Resp {
+    // /art/<id>/<fichier>
+    let parts: Vec<&str> = path.trim_start_matches("/art/").split('/').collect();
+    if parts.len() != 2 || parts.iter().any(|p| p.contains("..") || p.contains('\\') || p.is_empty()) {
+        return Resp::NotFound;
+    }
+    match std::fs::read(paths::art_dir().join(parts[0]).join(parts[1])) {
+        Ok(b) => Resp::Bytes(content_type(parts[1]), b),
+        Err(_) => Resp::NotFound,
+    }
+}
+
+/// Contenu d'un dossier : sous-dossiers et exécutables, pour choisir un jeu à la manette.
+fn list_fs(path: &str) -> Value {
+    if path.is_empty() {
+        let mut entries = Vec::new();
+        if let Ok(home) = std::env::var("USERPROFILE") {
+            for (label, sub) in [("Bureau", "Desktop"), ("Téléchargements", "Downloads")] {
+                let p = std::path::Path::new(&home).join(sub);
+                if p.is_dir() {
+                    entries.push(json!({ "name": label, "path": p.to_string_lossy(), "kind": "dir" }));
+                }
+            }
+        }
+        for c in 'A'..='Z' {
+            let p = format!("{c}:\\");
+            if std::path::Path::new(&p).exists() {
+                entries.push(json!({ "name": format!("Disque {c}:"), "path": p, "kind": "dir" }));
+            }
+        }
+        return json!({ "path": "", "parent": null, "entries": entries });
+    }
+    let dir = std::path::Path::new(path);
+    let mut dirs = Vec::new();
+    let mut files = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with('$') || name.starts_with('.') {
+                continue;
+            }
+            let p = e.path();
+            let ft = e.file_type();
+            if ft.map(|t| t.is_dir()).unwrap_or(false) {
+                dirs.push(json!({ "name": name, "path": p.to_string_lossy(), "kind": "dir" }));
+            } else if name.to_lowercase().ends_with(".exe") {
+                files.push(json!({ "name": name, "path": p.to_string_lossy(), "kind": "exe" }));
+            }
+        }
+    }
+    let by_name = |a: &Value, b: &Value| a["name"].as_str().unwrap_or("").to_lowercase().cmp(&b["name"].as_str().unwrap_or("").to_lowercase());
+    dirs.sort_by(by_name);
+    files.sort_by(by_name);
+    dirs.extend(files);
+    // Au-dessus d'une racine de disque, on revient à la liste des disques
+    let parent = match dir.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_string_lossy().to_string(),
+        _ => String::new(),
+    };
+    json!({ "path": path, "parent": parent, "entries": dirs })
+}
+
+fn err(msg: impl Into<String>) -> Resp {
+    Resp::Json(400, json!({ "error": msg.into() }))
+}
+
+fn ok(v: Value) -> Resp {
+    Resp::Json(200, v)
+}
+
+fn candidate_of(v: &Value) -> Option<Candidate> {
+    serde_json::from_value(v.clone()).ok()
+}
+
+fn route(app: &Arc<App>, method: &Method, path: &str, query: &str, body: &str) -> Resp {
+    if *method == Method::Get {
+        return match path {
+            "/api/state" => ok(serde_json::to_value(app.state()).unwrap_or(Value::Null)),
+            "/api/fs" => ok(list_fs(&query_param(query, "path"))),
+            "/api/ping" => ok(json!({ "ok": true })),
+            p if p.starts_with("/api/") => Resp::NotFound,
+            p if p.starts_with("/art/") => art_file(p),
+            p => static_file(p),
+        };
+    }
+    if *method != Method::Post {
+        return Resp::NotFound;
+    }
+    let b: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+    let s = |k: &str| b.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    match path {
+        "/api/scan" => {
+            app.scan_in_background();
+            ok(json!({ "started": true }))
+        }
+        "/api/launch" => match app.launch(&s("id")) {
+            Ok(()) => ok(json!({ "ok": true })),
+            Err(e) => err(e),
+        },
+        "/api/favorite" => {
+            app.toggle_favorite(&s("id"));
+            ok(json!({ "ok": true }))
+        }
+        "/api/remove" => {
+            app.remove(&s("id"));
+            ok(json!({ "ok": true }))
+        }
+        "/api/edit" => {
+            let args = b.get("args").and_then(|v| v.as_str()).map(String::from);
+            let title = b.get("title").and_then(|v| v.as_str()).map(String::from);
+            app.edit(&s("id"), title, args);
+            ok(json!({ "ok": true }))
+        }
+        "/api/search" => {
+            let title = s("title");
+            if title.trim().is_empty() {
+                return err("titre vide");
+            }
+            ok(json!({ "candidates": meta::search(title.trim()) }))
+        }
+        "/api/inspect" => {
+            let path = s("path");
+            if !std::path::Path::new(&path).is_file() {
+                return err("ce fichier n'existe pas");
+            }
+            let guess = meta::guess_title(&path);
+            ok(json!({ "path": path, "title": guess, "candidates": meta::search(&guess) }))
+        }
+        "/api/apply" => match b.get("candidate").and_then(candidate_of) {
+            Some(c) => match app.apply(&s("id"), &c) {
+                Some(g) => ok(serde_json::to_value(g).unwrap_or(Value::Null)),
+                None => err("jeu inconnu"),
+            },
+            None => err("résultat invalide"),
+        },
+        "/api/add" => {
+            let cand = b.get("candidate").and_then(candidate_of);
+            match app.add_custom(&s("path"), &s("title"), &s("args"), cand) {
+                Ok(g) => ok(serde_json::to_value(g).unwrap_or(Value::Null)),
+                Err(e) => err(e),
+            }
+        }
+        "/api/fullscreen" => {
+            app.set_fullscreen(b.get("on").and_then(|v| v.as_bool()).unwrap_or(true));
+            ok(json!({ "ok": true }))
+        }
+        "/api/quit" => {
+            app.window_cmd(WindowCmd::Quit);
+            ok(json!({ "ok": true }))
+        }
+        _ => Resp::NotFound,
+    }
+}
+
+fn handle(app: Arc<App>, mut req: Request) {
+    let method = req.method().clone();
+    let url = req.url().to_string();
+    let (path, query) = url.split_once('?').unwrap_or((url.as_str(), ""));
+    let mut body = String::new();
+    if method == Method::Post {
+        let _ = req.as_reader().take(1 << 20).read_to_string(&mut body);
+    }
+    let resp = route(&app, &method, path, query, &body);
+    let header = |k: &str, v: &str| Header::from_bytes(k.as_bytes(), v.as_bytes()).unwrap();
+    let _ = match resp {
+        Resp::Json(code, v) => req.respond(
+            Response::from_string(v.to_string())
+                .with_status_code(code)
+                .with_header(header("Content-Type", "application/json"))
+                .with_header(header("Cache-Control", "no-store")),
+        ),
+        Resp::Bytes(ct, bytes) => req.respond(Response::from_data(bytes).with_header(header("Content-Type", ct)).with_header(header("Cache-Control", "no-cache"))),
+        Resp::NotFound => req.respond(Response::from_string("introuvable").with_status_code(404)),
+    };
+}

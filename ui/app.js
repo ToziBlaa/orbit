@@ -1,0 +1,588 @@
+// Orbit : écrans et logique de l'interface.
+(function () {
+  const $ = (s, r) => (r || document).querySelector(s);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const G = (a, s) => Input.glyph(a, s);
+
+  const S = {
+    games: [], scanning: false, enriching: 0, settings: { fullscreen: true }, steam_found: true, epic_found: false,
+    screen: 'home', prev: 'home', sel: null, detail: null,
+    filter: 'all', sort: 'recent', query: '',
+    add: { step: 'browse', path: '', parent: null, entries: [], loading: false, file: '', title: '', args: '', cands: [], idx: -1, busy: false },
+    modal: null,
+  };
+  const SOURCES = [['all', 'Tous les jeux'], ['steam', 'Steam'], ['epic', 'Epic Games'], ['custom', 'Personnalisés']];
+  const SRC_NAME = { steam: 'Steam', epic: 'Epic Games', custom: 'Perso' };
+
+  // ---------------------------------------------------------------- utilitaires
+
+  async function api(path, body) {
+    try {
+      const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'erreur');
+      return j;
+    } catch (e) {
+      toast(e.message || 'Erreur de communication');
+      return null;
+    }
+  }
+
+  let toastTimer = 0;
+  function toast(msg, ms) {
+    const t = $('#toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), ms || 3200);
+  }
+
+  const hash = (s) => { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const PALETTES = [['#e4572e', '#f2c14e', '#1a1208'], ['#1d1d1b', '#e63946', '#ffffff'], ['#cfe3ec', '#3a6ea5', '#0e2233'], ['#f2e94e', '#1a1a1a', '#111111'], ['#2b59c3', '#ff8a00', '#ffffff'], ['#0f3d2e', '#e0d9b8', '#f3efd9'], ['#7b2cbf', '#ffd6ff', '#ffffff'], ['#e9e6df', '#1a1a1a', '#111111'], ['#f08a24', '#1f3a5f', '#111111'], ['#2f2f35', '#f4a300', '#ffffff'], ['#b23a2a', '#f1e3c4', '#ffffff'], ['#0f6b4f', '#e63946', '#ffffff']];
+  function motif(m, c) {
+    return ({
+      sun: `radial-gradient(circle at 50% 36%, ${c} 0 26%, transparent 26.5%)`,
+      stripes: `repeating-linear-gradient(90deg, ${c} 0 16px, transparent 16px 34px)`,
+      half: `linear-gradient(180deg, ${c} 0 42%, transparent 42%)`,
+      tri: `linear-gradient(135deg, ${c} 0 46%, transparent 46%)`,
+      ring: `radial-gradient(circle at 50% 38%, transparent 0 20%, ${c} 20% 29%, transparent 29.5%)`,
+      bars: `linear-gradient(90deg, ${c} 0 28%, transparent 28%)`,
+    })[m];
+  }
+  const MOTIFS = ['sun', 'stripes', 'half', 'tri', 'ring', 'bars'];
+  /** Fond uni de remplacement quand un jeu n'a pas encore de jaquette */
+  function flat(title) {
+    const h = hash(title || '?');
+    const p = PALETTES[h % PALETTES.length];
+    return { bg: `${motif(MOTIFS[(h >>> 4) % MOTIFS.length], p[1])}, ${p[0]}`, ink: p[2] };
+  }
+
+  const artUrl = (g, f) => `/art/${g.safe_id}/${f}?v=${encodeURIComponent((g.meta.provider_id || '') + (g.meta.provider || ''))}`;
+  function coverHTML(g) {
+    const f = flat(g.title);
+    const img = g.meta.art.cover ? `<img src="${artUrl(g, 'cover.jpg')}" alt="" loading="lazy" onerror="this.remove()">` : '';
+    return `<div class="cover flat" style="background:${f.bg};color:${f.ink}"><span>${esc(g.title)}</span>${img}${g.favorite ? `<i class="fav" title="Favori"><svg width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2 6.4 20.3l1.2-6.3L3 9.6l6.3-.8z"/></svg></i>` : ''}</div>`;
+  }
+  function artHTML(g) {
+    const f = flat(g.title);
+    if (g.meta.art.hero) return `<div class="art" style="background:${f.bg}"><img src="${artUrl(g, 'hero.jpg')}" alt="" onerror="this.remove()"></div>`;
+    return `<div class="art" style="background:${f.bg};color:${f.ink}"><span class="t">${esc(g.title)}</span></div>`;
+  }
+
+  function fmtPlay(sec) {
+    if (!sec || sec < 60) return 'Pas encore joué';
+    const m = Math.round(sec / 60);
+    if (m < 60) return `${m} min`;
+    const h = sec / 3600;
+    return `${h < 10 ? h.toFixed(1).replace('.', ',') : Math.round(h)} h`;
+  }
+  function fmtLast(ts) {
+    if (!ts) return 'Jamais';
+    const d = Math.floor((Date.now() / 1000 - ts) / 86400);
+    if (d <= 0) return "Aujourd'hui";
+    if (d === 1) return 'Hier';
+    if (d < 14) return `Il y a ${d} jours`;
+    if (d < 60) return `Il y a ${Math.round(d / 7)} semaines`;
+    return `Il y a ${Math.round(d / 30)} mois`;
+  }
+  const metaLine = (g) => [g.meta.developer, g.meta.year, fmtPlay(g.play_seconds)].filter(Boolean).join(' · ');
+  const genres = (g) => (g.meta.genres && g.meta.genres.length ? g.meta.genres.slice(0, 3).join(' · ') : SRC_NAME[g.source]);
+  const byId = (id) => S.games.find((g) => g.id === id);
+
+  function recent() {
+    return [...S.games].sort((a, b) => b.last_played - a.last_played || b.added - a.added || a.title.localeCompare(b.title));
+  }
+  function filtered() {
+    let l = S.filter === 'all' ? [...S.games] : S.games.filter((g) => g.source === S.filter);
+    const q = S.query.trim().toLowerCase();
+    if (q) l = l.filter((g) => g.title.toLowerCase().includes(q) || (g.meta.developer || '').toLowerCase().includes(q) || (g.meta.genres || []).join(' ').toLowerCase().includes(q));
+    if (S.sort === 'az') l.sort((a, b) => a.title.localeCompare(b.title));
+    else if (S.sort === 'time') l.sort((a, b) => b.play_seconds - a.play_seconds);
+    else l = l.sort((a, b) => b.last_played - a.last_played || b.added - a.added || a.title.localeCompare(b.title));
+    return l;
+  }
+  const SORT_NAME = { recent: 'récents', az: 'A → Z', time: 'temps de jeu' };
+
+  // ---------------------------------------------------------------- écrans
+
+  function topHTML() {
+    const cur = S.screen === 'detail' ? 'library' : S.screen;
+    const tabs = [['home', 'Accueil'], ['library', 'Bibliothèque'], ['add', 'Ajouter'], ['settings', 'Réglages']];
+    return `<header class="top"><div class="brand">Orbit</div>
+      <nav class="tabs"><span class="sh">${G('lb')}</span>${tabs.map(([k, l]) => `<button class="tab ${k === cur ? 'on' : ''}" tabindex="-1" data-k="tab:${k}" data-act="go" data-to="${k}">${l}</button>`).join('')}<span class="sh">${G('rb')}</span></nav>
+      <div class="clock">${syncText()} · <b id="clock">${clock()}</b></div></header>`;
+  }
+  const clock = () => new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const syncText = () => (S.scanning ? 'Analyse en cours…' : S.enriching > 0 ? `Récupération des infos (${S.enriching})…` : 'Bibliothèque à jour');
+
+  function hint(a, label) { return `<span class="hint">${G(a)}${label}</span>`; }
+  function footHTML() {
+    let h = '';
+    if (S.modal) h = hint('confirm', 'Choisir') + hint('back', 'Fermer');
+    else if (S.screen === 'home') h = hint('confirm', 'Jouer') + hint('x', 'Détails') + hint('y', 'Rechercher') + `<span class="hint">${G('lb')}${G('rb')} Onglets</span>`;
+    else if (S.screen === 'library') h = hint('confirm', 'Jouer') + hint('x', 'Détails') + hint('y', 'Trier') + `<span class="hint">${G('lt')}${G('rt')} Source</span>` + hint('back', 'Retour');
+    else if (S.screen === 'detail') h = hint('confirm', 'Jouer') + hint('x', 'Redétecter') + hint('y', 'Favori') + hint('back', 'Retour');
+    else if (S.screen === 'add') h = hint('confirm', 'Choisir') + (S.add.step === 'detect' ? hint('y', 'Chercher à nouveau') : '') + hint('back', 'Retour');
+    else h = hint('confirm', 'Valider') + hint('back', 'Retour');
+    return `<footer class="foot">${h}<span class="grow"></span><span class="padinfo">${Input.deviceHTML()}</span></footer>`;
+  }
+
+  function emptyHTML() {
+    const note = S.scanning ? '<span class="spin"></span>' : '';
+    return `<div class="empty">${note}<h2>${S.scanning ? 'Analyse de ta bibliothèque…' : 'Aucun jeu pour le moment'}</h2>
+      <p>${S.scanning ? 'Orbit cherche tes jeux Steam et Epic.' : S.steam_found ? 'Aucun jeu installé trouvé sur Steam ou Epic. Tu peux aussi ajouter un jeu à la main.' : "Steam n'a pas été trouvé sur ce PC. Tu peux ajouter tes jeux à la main."}</p>
+      <div class="btnrow"><button class="btn primary f" data-autofocus data-k="e:add" data-act="go" data-to="add">Ajouter un jeu</button><button class="btn f" data-k="e:scan" data-act="scan">Réanalyser</button></div></div>`;
+  }
+
+  // -- accueil
+  function heroHTML(g) {
+    return `<div class="txt"><div class="eyebrow">${esc(SRC_NAME[g.source])} · ${esc(genres(g))}</div>
+      <h1>${esc(g.title)}</h1>
+      <p class="desc">${esc(g.meta.description || 'Pas encore de description pour ce jeu.')}</p>
+      <div class="acts"><button class="btn primary glyph" tabindex="-1" data-k="hero:play" data-act="play" data-id="${esc(g.id)}">${G('confirm', 28)}Jouer</button>
+      <button class="btn glyph" tabindex="-1" data-k="hero:detail" data-act="detail" data-id="${esc(g.id)}">${G('x', 28)}Détails</button></div>
+      <div class="meta">${esc(metaLine(g))}</div></div>${artHTML(g)}`;
+  }
+  function cardHTML(g) {
+    return `<button class="card f ${S.sel === g.id ? 'sel' : ''}" ${S.sel === g.id ? 'data-autofocus' : ''} data-k="card:${esc(g.id)}" data-gid="${esc(g.id)}" data-act="card" aria-label="${esc(g.title)}">${coverHTML(g)}</button>`;
+  }
+  function homeHTML() {
+    if (!S.games.length) return emptyHTML();
+    const list = recent();
+    const g = byId(S.sel) || list[0];
+    S.sel = g.id;
+    return `<div class="home"><div class="hero" id="hero">${heroHTML(g)}</div>
+      <section class="row"><h2>Reprendre</h2><div class="carousel" data-scroll="car">${list.slice(0, 24).map(cardHTML).join('')}</div></section></div>`;
+  }
+
+  // -- bibliothèque
+  function panelHTML(g) {
+    if (!g) return '<div class="body"><p class="desc">Aucun jeu.</p></div>';
+    const f = flat(g.title);
+    const pic = g.meta.art.hero
+      ? `<div class="pic" style="background:${f.bg}"><img src="${artUrl(g, 'hero.jpg')}" alt="" onerror="this.remove()"></div>`
+      : `<div class="pic" style="background:${f.bg}"></div>`;
+    const note = g.meta.provider === 'none' ? 'Aucune correspondance trouvée. Utilise « Redétecter » dans la fiche.' : g.meta.provider ? `Informations : ${g.meta.provider === 'steam' ? 'magasin Steam' : g.meta.provider === 'wikipedia' ? 'Wikipédia' : g.meta.provider}${g.meta.confidence && g.meta.confidence < 1 ? ` · confiance ${Math.round(g.meta.confidence * 100)} %` : ''}` : S.enriching ? 'Récupération des informations…' : 'Informations à compléter.';
+    return `${pic}<div class="body"><div class="eyebrow">${esc(SRC_NAME[g.source])}</div><h2>${esc(g.title)}</h2>
+      <p class="desc">${esc(g.meta.description || '')}</p>
+      <button class="btn primary glyph" tabindex="-1" data-k="panel:play" data-act="play" data-id="${esc(g.id)}">${G('confirm', 28)}Jouer</button>
+      <dl class="kv"><dt>Genre</dt><dd>${esc(genres(g))}</dd><dt>Éditeur</dt><dd>${esc(g.meta.developer || '—')}</dd><dt>Année</dt><dd>${g.meta.year || '—'}</dd><dt>Temps de jeu</dt><dd>${esc(fmtPlay(g.play_seconds))}</dd></dl>
+      <div class="note">${esc(note)}</div></div>`;
+  }
+  function libHTML() {
+    const list = filtered();
+    const cur = list.find((g) => g.id === S.sel) || list[0];
+    if (cur) S.sel = cur.id;
+    const counts = (k) => (k === 'all' ? S.games.length : S.games.filter((g) => g.source === k).length);
+    const title = S.filter === 'all' ? 'Bibliothèque' : SOURCES.find((s) => s[0] === S.filter)[1];
+    return `<div class="lib"><aside class="side"><div class="lbl">${G('lt')}Sources${G('rt')}</div>
+      ${SOURCES.map(([k, l]) => `<button class="src f ${S.filter === k ? 'on' : ''}" data-k="src:${k}" data-act="filter" data-v="${k}"><span>${l}</span><small>${counts(k)}</small></button>`).join('')}
+      <div class="grow"></div><button class="btn f" data-k="side:add" data-act="go" data-to="add" style="width:100%;min-width:0;height:48px;font-size:16px;padding:0 16px">+&nbsp; Ajouter un jeu</button></aside>
+      <section class="gridwrap"><div class="ghead"><h1>${esc(title)}</h1><span class="n">${list.length} jeux</span>
+        <input class="search f" data-k="search" id="search" type="text" placeholder="Rechercher…" value="${esc(S.query)}" aria-label="Rechercher">
+        <span class="sort">${G('y', 24)}Trier : ${SORT_NAME[S.sort]}</span></div>
+        <div class="grid" id="grid" data-scroll="grid">${list.length ? list.map(cardHTML).join('') : '<p style="color:var(--mut2);padding:20px">Aucun jeu ne correspond.</p>'}</div></section>
+      <aside class="panel" id="panel">${panelHTML(cur)}</aside></div>`;
+  }
+
+  // -- fiche
+  function detailHTML() {
+    const g = byId(S.detail);
+    if (!g) return emptyHTML();
+    const exe = g.launch.kind === 'Exe';
+    return `<div class="detail" data-scroll="detail"><button class="btn glyph" tabindex="-1" data-k="d:back" data-act="back">${G('back', 28)}Retour</button>
+      <div class="top2"><div style="flex:1;min-width:0"><div class="eyebrow">${esc(SRC_NAME[g.source])} · ${esc(genres(g))}</div><h1>${esc(g.title)}</h1>
+        <p class="desc" style="margin-top:20px;max-width:560px;font-size:18px;line-height:1.55;color:var(--mut2)">${esc(g.meta.description || 'Pas encore de description pour ce jeu.')}</p>
+        <div class="acts" style="display:flex;gap:12px;margin-top:26px"><button class="btn primary glyph f" data-autofocus data-k="d:play" data-act="play" data-id="${esc(g.id)}">${G('confirm', 28)}Jouer</button>
+        <button class="btn glyph" tabindex="-1" data-k="d:fav" data-act="fav" data-id="${esc(g.id)}">${G('y', 28)}${g.favorite ? 'Retirer des favoris' : 'Favori'}</button></div></div>${artHTML(g)}</div>
+      <div class="cols"><div class="card2"><h3>Lancement</h3>
+        <div class="rowf"><span class="k">Temps de jeu</span><span class="v">${esc(fmtPlay(g.play_seconds))}</span></div>
+        <div class="rowf"><span class="k">Dernière partie</span><span class="v">${esc(fmtLast(g.last_played))}</span></div>
+        <div class="rowf"><span class="k">Dossier</span><span class="v mono">${esc(g.install_dir || '—')}</span></div>
+        ${exe ? `<div class="rowf"><span class="k">Exécutable</span><span class="v mono">${esc(g.launch.path)}</span></div>
+        <div class="rowf"><span class="k">Options</span><input class="f" data-k="d:args" id="args" type="text" value="${esc(g.launch.args)}" placeholder="ex. -windowed" aria-label="Options de lancement"></div>` : `<div class="rowf"><span class="k">Lancé via</span><span class="v">${g.source === 'steam' ? 'Steam' : 'Epic Games Launcher'}</span></div>`}</div>
+        <div class="card2"><h3>Métadonnées</h3>
+        <div class="rowf"><span class="k">Genre</span><span class="v">${esc(genres(g))}</span></div>
+        <div class="rowf"><span class="k">Éditeur</span><span class="v">${esc(g.meta.developer || '—')}</span></div>
+        <div class="rowf"><span class="k">Année</span><span class="v">${g.meta.year || '—'}</span></div>
+        <div class="rowf"><span class="k">Source</span><span class="v">${g.meta.provider === 'steam' ? 'Magasin Steam' : g.meta.provider === 'wikipedia' ? 'Wikipédia' : 'Aucune'}</span></div>
+        <div class="btnrow"><button class="btn glyph" tabindex="-1" data-k="d:redetect" data-act="redetect" data-id="${esc(g.id)}">${G('x', 28)}Redétecter</button>
+        <button class="btn danger f" data-k="d:remove" data-act="remove" data-id="${esc(g.id)}">Retirer de la bibliothèque</button></div></div></div></div>`;
+  }
+
+  // -- ajout
+  const ICON_DIR = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+  const ICON_EXE = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>';
+  function candRows(cands, idx) {
+    const rows = cands.map((c, i) => {
+      const f = flat(c.title);
+      return `<button class="cand f ${i === idx ? 'on' : ''}" data-k="cand:${i}" data-act="pick" data-i="${i}"><div class="th"><div class="cover flat" style="background:${f.bg};border-radius:5px"></div></div>
+        <div class="tx"><div class="tt">${esc(c.title)}</div><div class="sb">${esc([c.developer, c.year, c.provider === 'steam' ? 'Steam' : 'Wikipédia'].filter(Boolean).join(' · '))}</div></div>
+        <div class="pc">${Math.round(c.score * 100)} %<small>confiance</small></div></button>`;
+    });
+    rows.push(`<button class="cand f ${idx === -1 ? 'on' : ''}" data-k="cand:none" data-act="pick" data-i="-1" style="min-height:64px"><div class="tx"><div class="tt" style="font-size:16px">Aucune de ces réponses</div><div class="sb">Ajouter sans métadonnées, ou corriger le titre puis chercher à nouveau</div></div></button>`);
+    return rows.join('');
+  }
+  function addHTML() {
+    const a = S.add;
+    if (a.step === 'browse') {
+      const up = a.parent !== null ? `<button class="file f" data-k="fs:up" data-act="fs" data-path="${esc(a.parent)}">${ICON_DIR}<span>.. dossier parent</span></button>` : '';
+      return `<div class="add"><h1>Ajouter un jeu</h1><p class="sub">Choisis l'exécutable (.exe) du jeu. Orbit retrouvera ses informations avec son titre.</p>
+        <div class="crumb">${esc(a.path || 'Ce PC')}</div>
+        <div class="files" data-scroll="files">${a.loading ? '<span class="spin"></span>' : up + a.entries.map((e, i) => `<button class="file f ${e.kind}" data-k="fs:${i}" data-act="fs" data-path="${esc(e.path)}" data-kind="${e.kind}">${e.kind === 'dir' ? ICON_DIR : ICON_EXE}<span>${esc(e.name)}</span></button>`).join('') || '<p style="color:var(--mut2);padding:20px">Dossier vide.</p>'}</div></div>`;
+    }
+    const sel = a.idx >= 0 ? a.cands[a.idx] : null;
+    const f = flat(sel ? sel.title : a.title);
+    return `<div class="add"><h1>Ajouter un jeu</h1><p class="sub">Vérifie le titre et choisis la bonne correspondance.</p>
+      <div class="detect"><div class="l"><div class="lab">Exécutable</div><div class="mono">${esc(a.file)}</div>
+        <div class="lab">Titre recherché</div><input class="inp f" data-autofocus data-k="a:title" id="atitle" type="text" value="${esc(a.title)}" aria-label="Titre recherché">
+        <div class="lab">Options de lancement (facultatif)</div><input class="inp f" data-k="a:args" id="aargs" type="text" value="${esc(a.args)}" placeholder="ex. -windowed" aria-label="Options de lancement">
+        <div class="btnrow" style="margin-top:20px"><button class="btn glyph" tabindex="-1" data-k="a:search" data-act="research">${G('y', 28)}Chercher à nouveau</button></div></div>
+        <div class="r"><div class="lab">Correspondances trouvées <span style="float:right;text-transform:none;letter-spacing:0">Steam · Wikipédia</span></div><div style="margin-top:10px">${a.busy && !a.cands.length ? '<span class="spin"></span>' : candRows(a.cands, a.idx)}</div></div></div>
+      <div class="bar"><span class="grow" style="flex:1;color:var(--mut)">${a.busy ? 'Recherche en cours…' : ''}</span><button class="btn glyph" tabindex="-1" data-k="a:cancel" data-act="cancel-add">${G('back', 28)}Annuler</button>
+        <button class="btn primary glyph f" data-k="a:ok" data-act="do-add">${G('confirm', 28)}Ajouter à la bibliothèque</button></div></div>`;
+  }
+
+  // -- réglages
+  function settingsHTML() {
+    return `<div class="settings" data-scroll="settings"><h1>Réglages</h1>
+      <button class="setrow f" data-k="s:fs" data-autofocus data-act="fullscreen">Plein écran<span class="sw ${S.settings.fullscreen ? 'on' : ''}"></span></button>
+      <button class="setrow f" data-k="s:scan" data-act="scan">Réanalyser Steam et Epic<span class="d">${S.scanning ? 'En cours…' : ''}</span></button>
+      <div class="setrow" style="color:var(--mut2)">Steam<span class="d">${S.steam_found ? 'détecté' : 'introuvable'}</span></div>
+      <div class="setrow" style="color:var(--mut2)">Epic Games<span class="d">${S.epic_found ? 'détecté' : 'introuvable'}</span></div>
+      <button class="setrow f" data-k="s:quit" data-act="quit">Quitter Orbit</button>
+      <p class="about">Orbit 0.1 · informations des jeux : magasin Steam et Wikipédia, sans compte ni clé.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers de Steam et d'Epic.</p></div>`;
+  }
+
+  // -- fenêtres
+  function modalHTML() {
+    const m = S.modal;
+    if (!m) return '';
+    if (m.type === 'confirm') {
+      return `<div class="dlg small"><h2>${esc(m.title)}</h2><p>${esc(m.text)}</p><div class="btnrow" style="margin-top:22px"><button class="btn f" data-autofocus data-k="m:no" data-act="m-no">${G('back', 28)}Annuler</button><button class="btn danger f" data-k="m:yes" data-act="m-yes">${G('confirm', 28)}Confirmer</button></div></div>`;
+    }
+    return `<div class="dlg"><h2>Redétecter « ${esc(m.title)} »</h2><div class="qrow"><input class="inp f" data-autofocus data-k="m:q" id="mq" type="text" value="${esc(m.query)}" aria-label="Titre"><button class="btn glyph" tabindex="-1" data-k="m:go" data-act="m-search">${G('x', 28)}Chercher</button></div>
+      <div class="scroll">${m.loading ? '<span class="spin"></span>' : m.cands.length ? candRows(m.cands, m.idx) : '<p>Aucun résultat. Change le titre et cherche à nouveau.</p>'}</div></div>`;
+  }
+
+  // ---------------------------------------------------------------- rendu
+
+  function screenHTML() {
+    switch (S.screen) {
+      case 'home': return homeHTML();
+      case 'library': return libHTML();
+      case 'detail': return detailHTML();
+      case 'add': return addHTML();
+      default: return settingsHTML();
+    }
+  }
+
+  function scale() {
+    const z = window.innerHeight / 900;
+    document.documentElement.style.zoom = z;
+    $('#app').style.width = window.innerWidth / z + 'px';
+  }
+
+  function render(opts) {
+    const app = $('#app');
+    const key = !(opts && opts.fresh) && document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
+    const scrolls = {};
+    app.querySelectorAll('[data-scroll]').forEach((el) => { scrolls[el.dataset.scroll] = [el.scrollLeft, el.scrollTop]; });
+    app.innerHTML = `${topHTML()}<main id="screen">${screenHTML()}</main>${footHTML()}<div id="modal" class="${S.modal ? 'show' : ''}">${modalHTML()}</div><div id="toast"></div>`;
+    app.querySelectorAll('[data-scroll]').forEach((el) => {
+      const s = scrolls[el.dataset.scroll];
+      if (s) { el.style.scrollBehavior = 'auto'; el.scrollLeft = s[0]; el.scrollTop = s[1]; el.style.scrollBehavior = ''; }
+    });
+    const scope = S.modal ? $('#modal') : app;
+    let el = key && scope.querySelector(`[data-k="${CSS.escape(key)}"]`);
+    if (opts && opts.focus) el = scope.querySelector(`[data-k="${CSS.escape(opts.focus)}"]`) || el;
+    if (el) Input.focusEl(el);
+    else if (!(opts && opts.keep) || !document.activeElement || document.activeElement === document.body) Input.focusFirst(S.modal ? null : undefined);
+  }
+
+  function signature() {
+    return JSON.stringify([S.scanning, S.enriching, S.games.map((g) => [g.id, g.title, g.favorite, g.last_played, g.play_seconds, g.meta.provider, g.meta.provider_id, g.meta.art])]);
+  }
+  async function refresh(force) {
+    const before = signature();
+    const st = await api('/api/state');
+    if (!st) return;
+    Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found });
+    if (force || before !== signature()) {
+      // On ne remplace pas ce que l'utilisateur est en train de taper
+      const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
+      if (!typing) render({ keep: true });
+    }
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  function go(to) {
+    if (to === 'detail') { S.prev = S.screen === 'detail' ? S.prev : S.screen; }
+    S.screen = to;
+    S.modal = null;
+    if (to === 'add') { S.add = { step: 'browse', path: '', parent: null, entries: [], loading: false, file: '', title: '', args: '', cands: [], idx: -1, busy: false }; browse(''); }
+    render({ fresh: true });
+  }
+  function openDetail(id) {
+    if (!byId(id)) return;
+    S.prev = S.screen === 'detail' ? S.prev : S.screen;
+    S.detail = id;
+    S.screen = 'detail';
+    render({ fresh: true });
+  }
+  function back() {
+    if (S.modal) { S.modal = null; render({ keep: true }); return; }
+    if (S.screen === 'detail') { S.screen = S.prev || 'home'; render({ fresh: true, focus: 'card:' + S.detail }); return; }
+    if (S.screen === 'add' && S.add.step === 'detect') { S.add.step = 'browse'; render(); return; }
+    if (S.screen !== 'home') go('home');
+  }
+  async function play(id) {
+    const g = byId(id);
+    if (!g) return;
+    toast(`Lancement de ${g.title}…`, 5000);
+    const r = await api('/api/launch', { id });
+    if (r) setTimeout(() => refresh(), 1500);
+  }
+  async function browse(path) {
+    S.add.loading = true;
+    if (S.screen === 'add') render({ keep: true });
+    const r = await api('/api/fs?path=' + encodeURIComponent(path));
+    S.add.loading = false;
+    if (r) { S.add.path = r.path; S.add.parent = r.parent; S.add.entries = r.entries; }
+    if (S.screen === 'add' && S.add.step === 'browse') { render({ fresh: true }); }
+  }
+  async function inspect(path) {
+    S.add.step = 'detect'; S.add.file = path; S.add.busy = true; S.add.cands = []; S.add.idx = -1;
+    S.add.title = '';
+    render();
+    const r = await api('/api/inspect', { path });
+    S.add.busy = false;
+    if (!r) { S.add.step = 'browse'; render(); return; }
+    S.add.title = r.title; S.add.cands = r.candidates;
+    S.add.idx = r.candidates.length && r.candidates[0].score >= 0.6 ? 0 : -1;
+    if (S.screen === 'add') render({ focus: 'a:ok' });
+  }
+  async function research() {
+    const title = ($('#atitle') || {}).value || S.add.title;
+    S.add.title = title; S.add.args = ($('#aargs') || {}).value || '';
+    S.add.busy = true; S.add.cands = []; render({ keep: true });
+    const r = await api('/api/search', { title });
+    S.add.busy = false;
+    if (r) { S.add.cands = r.candidates; S.add.idx = r.candidates.length && r.candidates[0].score >= 0.6 ? 0 : -1; }
+    render({ focus: 'a:ok' });
+  }
+  async function doAdd() {
+    const a = S.add;
+    a.title = ($('#atitle') || {}).value || a.title;
+    a.args = ($('#aargs') || {}).value || '';
+    toast('Ajout en cours…', 8000);
+    const r = await api('/api/add', { path: a.file, title: a.title, args: a.args, candidate: a.idx >= 0 ? a.cands[a.idx] : null });
+    if (!r) return;
+    toast(`« ${r.title} » ajouté`);
+    await refresh(true);
+    S.sel = r.id; S.filter = 'all'; S.query = '';
+    S.screen = 'library';
+    render({ focus: 'card:' + r.id });
+  }
+  async function redetect(id) {
+    const g = byId(id);
+    if (!g) return;
+    S.modal = { type: 'cands', id, title: g.title, query: g.title, cands: [], idx: -1, loading: true };
+    render();
+    const r = await api('/api/search', { title: g.title });
+    if (S.modal && S.modal.id === id) { S.modal.loading = false; S.modal.cands = r ? r.candidates : []; render({ focus: S.modal.cands.length ? 'cand:0' : 'm:q' }); }
+  }
+  async function modalSearch() {
+    const q = ($('#mq') || {}).value || S.modal.query;
+    S.modal.query = q; S.modal.loading = true; render({ keep: true });
+    const r = await api('/api/search', { title: q });
+    if (!S.modal) return;
+    S.modal.loading = false; S.modal.cands = r ? r.candidates : []; render({ focus: S.modal.cands.length ? 'cand:0' : 'm:q' });
+  }
+  async function modalPick(i) {
+    const m = S.modal;
+    if (!m) return;
+    if (i < 0) { S.modal = null; render(); return; }
+    toast('Récupération des informations…', 8000);
+    const r = await api('/api/apply', { id: m.id, candidate: m.cands[i] });
+    S.modal = null;
+    if (r) { await refresh(true); toast('Informations mises à jour'); } else render();
+  }
+
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const d = el.dataset;
+    switch (d.act) {
+      case 'go': go(d.to); break;
+      case 'back': back(); break;
+      case 'play': play(d.id); break;
+      case 'detail': openDetail(d.id); break;
+      case 'card': {
+        const same = S.sel === d.gid;
+        S.sel = d.gid; updateSelection();
+        if (same && Input.mode === 'pad') play(d.gid); // manette : A = jouer
+        break;
+      }
+      case 'fav': api('/api/favorite', { id: d.id }).then(() => refresh(true)); break;
+      case 'scan': api('/api/scan', {}).then(() => { S.scanning = true; render({ keep: true }); pollUntilIdle(); }); break;
+      case 'filter': S.filter = d.v; S.sel = null; render({ focus: 'src:' + d.v }); break;
+      case 'fs': if (d.kind === 'exe') inspect(d.path); else browse(d.path); break;
+      case 'pick': {
+        const i = +d.i;
+        if (S.modal) modalPick(i); else { S.add.idx = i; render({ focus: 'cand:' + (i < 0 ? 'none' : i) }); }
+        break;
+      }
+      case 'research': research(); break;
+      case 'cancel-add': S.add.step = 'browse'; render(); break;
+      case 'do-add': doAdd(); break;
+      case 'redetect': redetect(d.id); break;
+      case 'remove': S.modal = { type: 'confirm', title: 'Retirer ce jeu ?', text: "Il disparaît de la bibliothèque d'Orbit. Les fichiers du jeu ne sont pas touchés.", id: d.id }; render(); break;
+      case 'm-no': S.modal = null; render({ keep: true }); break;
+      case 'm-yes': { const id = S.modal.id; S.modal = null; api('/api/remove', { id }).then(() => { S.screen = 'library'; S.sel = null; refresh(true); }); break; }
+      case 'm-search': modalSearch(); break;
+      case 'fullscreen': toggleFullscreen(); break;
+      case 'quit': api('/api/quit', {}); break;
+    }
+  });
+  document.addEventListener('dblclick', (e) => {
+    const c = e.target.closest('[data-gid]');
+    if (c) play(c.dataset.gid);
+  });
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'search') { S.query = e.target.value; refreshGrid(); }
+    if (e.target.id === 'args' && S.detail) { clearTimeout(S._argsT); S._argsT = setTimeout(() => api('/api/edit', { id: S.detail, args: e.target.value }), 500); }
+  });
+  document.addEventListener('focusin', (e) => {
+    const c = e.target.closest && e.target.closest('[data-gid]');
+    if (c && S.sel !== c.dataset.gid) { S.sel = c.dataset.gid; updateSelection(); }
+  });
+  window.addEventListener('error', (e) => { if (e.target && e.target.tagName === 'IMG') e.target.remove(); }, true);
+
+  function updateSelection() {
+    const g = byId(S.sel);
+    if (!g) return;
+    document.querySelectorAll('.card.sel').forEach((c) => c.classList.remove('sel'));
+    document.querySelectorAll('.card').forEach((c) => { if (c.dataset.gid === S.sel) c.classList.add('sel'); });
+    if (S.screen === 'home') { const h = $('#hero'); if (h) h.innerHTML = heroHTML(g); }
+    else if (S.screen === 'library') { const p = $('#panel'); if (p) p.innerHTML = panelHTML(g); }
+  }
+  function refreshGrid() {
+    const list = filtered();
+    const grid = $('#grid');
+    if (!grid) return;
+    grid.innerHTML = list.length ? list.map(cardHTML).join('') : '<p style="color:var(--mut2);padding:20px">Aucun jeu ne correspond.</p>';
+    const n = $('.ghead .n'); if (n) n.textContent = `${list.length} jeux`;
+    const cur = list.find((g) => g.id === S.sel) || list[0];
+    const p = $('#panel'); if (p) p.innerHTML = panelHTML(cur);
+  }
+
+  async function toggleFullscreen() {
+    const on = !S.settings.fullscreen;
+    S.settings.fullscreen = on;
+    await api('/api/fullscreen', { on });
+    if (S.screen === 'settings') render({ keep: true });
+  }
+
+  // Actions des boutons de la manette qui dépendent de l'écran
+  Input.onAction = function (a) {
+    if (a === 'fullscreen') { toggleFullscreen(); return true; }
+    const active = document.activeElement;
+    const typing = active && active.tagName === 'INPUT';
+    if (a === 'back') { if (typing) active.blur(); back(); return true; }
+    if (a === 'input-enter') {
+      if (active.id === 'atitle') research();
+      else if (active.id === 'mq') modalSearch();
+      else active.blur();
+      return true;
+    }
+    if (S.modal) {
+      if (a === 'x' && S.modal.type === 'cands') { modalSearch(); return true; }
+      return false;
+    }
+    const gid = active && active.dataset ? active.dataset.gid : null;
+    if (a === 'lb' || a === 'rb') {
+      const order = ['home', 'library', 'add', 'settings'];
+      const cur = S.screen === 'detail' ? 'library' : S.screen;
+      const n = order[(order.indexOf(cur) + (a === 'rb' ? 1 : order.length - 1)) % order.length];
+      go(n);
+      return true;
+    }
+    if (a === 'x') {
+      if (gid) { openDetail(gid); return true; }
+      if (S.screen === 'detail') { redetect(S.detail); return true; }
+      if (S.screen === 'home' && S.sel) { openDetail(S.sel); return true; }
+      return false;
+    }
+    if (a === 'y') {
+      if (S.screen === 'home') { go('library'); setTimeout(() => $('#search') && Input.focusEl($('#search')), 30); return true; }
+      if (S.screen === 'library') { S.sort = { recent: 'az', az: 'time', time: 'recent' }[S.sort]; render({ keep: true }); return true; }
+      if (S.screen === 'detail') { api('/api/favorite', { id: S.detail }).then(() => refresh(true)); return true; }
+      if (S.screen === 'add' && S.add.step === 'detect') { research(); return true; }
+      return false;
+    }
+    if (a === 'lt' || a === 'rt') {
+      if (S.screen === 'library') {
+        const ks = SOURCES.map((s) => s[0]);
+        S.filter = ks[(ks.indexOf(S.filter) + (a === 'rt' ? 1 : ks.length - 1)) % ks.length];
+        S.sel = null; render({ keep: true });
+        return true;
+      }
+      return false;
+    }
+    if (a === 'confirm' && gid && active.dataset.act === 'card') {
+      // A sur une jaquette : on lance le jeu
+      play(gid);
+      return true;
+    }
+    return false;
+  };
+  Input.onPadChange = () => render({ keep: true });
+
+  // ---------------------------------------------------------------- démarrage
+
+  let polling = false;
+  async function pollUntilIdle() {
+    if (polling) return;
+    polling = true;
+    for (let i = 0; i < 200; i++) {
+      await new Promise((r) => setTimeout(r, 1200));
+      await refresh();
+      if (!S.scanning && !S.enriching) break;
+    }
+    polling = false;
+  }
+
+  scale();
+  window.addEventListener('resize', scale);
+  setInterval(() => { const c = $('#clock'); if (c) c.textContent = clock(); }, 20000);
+  (async function init() {
+    render();
+    await refresh(true);
+    await api('/api/scan', {});
+    S.scanning = true;
+    render({ keep: true });
+    pollUntilIdle();
+    startFromHash();
+  })();
+
+  // Ouvre directement un écran depuis l'adresse (#library, #detail, #settings, #add, #detect=chemin) :
+  // pratique pour les captures d'écran et les tests. &pad=ps|xbox|switch|steam simule une manette.
+  function startFromHash() {
+    const parts = decodeURIComponent(location.hash.slice(1)).split('&');
+    const want = parts[0].split('=');
+    for (const q of parts.slice(1)) {
+      const [k, v] = q.split('=');
+      if (k === 'pad' && Input.PADS[v]) { Input.mode = 'pad'; Input.pad = v; }
+    }
+    const g = recent()[1] || recent()[0];
+    if (want[0] === 'library') { S.sel = g && g.id; go('library'); }
+    else if (want[0] === 'detail' && g) openDetail(g.id);
+    else if (want[0] === 'settings') go('settings');
+    else if (want[0] === 'add') go('add');
+    else if (want[0] === 'detect') { go('add'); inspect(want.slice(1).join('=')); }
+    else if (parts.length > 1) render({ keep: true });
+  }
+})();
