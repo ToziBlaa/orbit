@@ -77,16 +77,15 @@ jobs:
         run: bash scripts/check-version.sh
       - name: Outil de paquetage
         run: cargo install tauri-cli --version "^2" --locked
-      - name: Paquet (Apple Silicon + Intel)
-        run: |
-          # Tauri veut tous les programmes du projet (dont orbit-cli) pour les deux architectures
-          cargo build --release --bins --target aarch64-apple-darwin
-          cargo build --release --bins --target x86_64-apple-darwin
-          cargo tauri build --target universal-apple-darwin --bundles dmg
+      - name: Paquet Apple Silicon
+        run: cargo tauri build --target aarch64-apple-darwin --bundles dmg
+      - name: Paquet Intel
+        run: cargo tauri build --target x86_64-apple-darwin --bundles dmg
       - name: Fichiers
         run: |
           mkdir out
-          cp target/universal-apple-darwin/release/bundle/dmg/*.dmg out/Orbit-macos-universal.dmg
+          cp target/aarch64-apple-darwin/release/bundle/dmg/*.dmg out/Orbit-macos-apple-silicon.dmg
+          cp target/x86_64-apple-darwin/release/bundle/dmg/*.dmg out/Orbit-macos-intel.dmg
       - uses: actions/upload-artifact@v4
         with: { name: macos, path: out/* }
 

@@ -76,7 +76,7 @@ Les versions précompilées sont sur la page [Releases](https://github.com/ToziB
 | Ubuntu, Debian et dérivés | `Orbit-linux-amd64.deb` | `sudo apt install ./Orbit-linux-amd64.deb` |
 | Linux (toutes distributions) | `Orbit-linux-x86_64.AppImage` | `chmod +x` puis lancer. Se met à jour tout seul. |
 | Arch Linux | `Orbit-linux-arch-x86_64.pkg.tar.zst` | `sudo pacman -U` sur le fichier, ou `makepkg -si` avec `packaging/arch/PKGBUILD`. |
-| macOS (expérimental) | `Orbit-macos-universal.dmg` | Non signé : clic droit puis Ouvrir, ou `xattr -cr /Applications/Orbit.app`. Jamais testé sur un vrai Mac. |
+| macOS (expérimental) | `Orbit-macos-apple-silicon.dmg` (M1 et plus récents) ou `Orbit-macos-intel.dmg` | Non signé : clic droit puis Ouvrir, ou `xattr -cr /Applications/Orbit.app`. Jamais testé sur un vrai Mac. |
 
 Sous Windows et en AppImage, Orbit se met à jour seul : il cherche une nouvelle version au démarrage, la télécharge, vérifie son empreinte et l'installe au lancement suivant. Pour les autres formats il prévient et ouvre la page de téléchargement. Réglages : « Mises à jour automatiques » et « Rechercher des mises à jour ».
 
