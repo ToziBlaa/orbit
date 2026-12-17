@@ -58,10 +58,15 @@ impl App {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        let settings = std::fs::read_to_string(paths::settings_file())
+        let mut settings: crate::model::Settings = std::fs::read_to_string(paths::settings_file())
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
+        // Avant la version 2, le plein écran était le réglage par défaut (jamais un choix) : on repart en fenêtré
+        if settings.v < crate::model::SETTINGS_VERSION {
+            settings.fullscreen = false;
+            settings.v = crate::model::SETTINGS_VERSION;
+        }
         Arc::new(App {
             lib: Mutex::new(lib),
             settings: Mutex::new(settings),

@@ -88,12 +88,19 @@ pub struct Library {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Settings {
-    #[serde(default = "yes")]
+    /// Plein écran (faux par défaut : Orbit s'ouvre dans une fenêtre)
+    #[serde(default)]
     pub fullscreen: bool,
+    /// Version du format des réglages (sert à migrer les anciens fichiers)
+    #[serde(default)]
+    pub v: u8,
     /// Cherche et télécharge les mises à jour au démarrage (installées au lancement suivant)
     #[serde(default = "yes")]
     pub auto_update: bool,
 }
+
+/// 1 : plein écran par défaut ; 2 : fenêtré par défaut.
+pub const SETTINGS_VERSION: u8 = 2;
 
 fn yes() -> bool {
     true
@@ -101,7 +108,7 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { fullscreen: true, auto_update: true }
+        Settings { fullscreen: false, v: SETTINGS_VERSION, auto_update: true }
     }
 }
 

@@ -18,7 +18,10 @@ body {
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
 input { font: inherit; color: inherit; }
 h1, h2, h3, p { margin: 0; }
-::-webkit-scrollbar { display: none; }
+::-webkit-scrollbar { width: 8px; height: 0; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, .32); }
+::-webkit-scrollbar-track { background: transparent; }
 
 #app { position: relative; height: 900px; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); }
 
@@ -35,8 +38,11 @@ h1, h2, h3, p { margin: 0; }
 .tab:hover { color: #fff; }
 .tab.on { color: #fff; border-bottom-color: #fff; }
 .sh { margin: 0 12px; }
-.clock { width: 300px; text-align: right; font-size: 15px; color: var(--mut); }
+.clock { width: 242px; text-align: right; font-size: 15px; color: var(--mut); }
 .clock b { color: #fff; font-weight: 600; }
+.fsbtn { margin-left: 18px; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; color: var(--mut); }
+.fsbtn:hover { color: #fff; background: rgba(255, 255, 255, .09); }
+.fsbtn:focus, .fsbtn:focus-visible { outline: none; }
 
 /* ---------- pied : aide des boutons ---------- */
 .foot {

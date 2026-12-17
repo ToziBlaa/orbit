@@ -120,8 +120,13 @@
     const tabs = [['home', 'Accueil'], ['library', 'Bibliothèque'], ['add', 'Ajouter'], ['settings', 'Réglages']];
     return `<header class="top"><div class="brand">Orbit</div>
       <nav class="tabs"><span class="sh">${G('lb')}</span>${tabs.map(([k, l]) => `<button class="tab ${k === cur ? 'on' : ''}" tabindex="-1" data-k="tab:${k}" data-act="go" data-to="${k}">${l}</button>`).join('')}<span class="sh">${G('rb')}</span></nav>
-      <div class="clock">${syncText()} · <b id="clock">${clock()}</b></div></header>`;
+      <div class="clock">${syncText()} · <b id="clock">${clock()}</b></div>
+      <button class="fsbtn" tabindex="-1" data-act="fullscreen" aria-label="${S.settings.fullscreen ? 'Quitter le plein écran' : 'Plein écran'}" title="${S.settings.fullscreen ? 'Quitter le plein écran (F11)' : 'Plein écran (F11)'}">${fsIcon(S.settings.fullscreen)}</button></header>`;
   }
+  // Coins qui s'écartent (entrer en plein écran) ou se resserrent (en sortir)
+  const fsIcon = (on) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${on
+    ? '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'
+    : '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'}</svg>`;
   const clock = () => new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const syncText = () => (S.scanning ? 'Analyse en cours…' : S.enriching > 0 ? `Récupération des infos (${S.enriching})…` : S.update.ready ? `Mise à jour ${S.update.latest} prête` : 'Bibliothèque à jour');
 
@@ -449,6 +454,11 @@
       case 'card': {
         const same = S.sel === d.gid;
         S.sel = d.gid; updateSelection();
+        if (e.detail > 0) { // vrai clic de souris : un clic ouvre la fiche, un double-clic lance le jeu
+          if (S._clickT && S._clickGid === d.gid) { clearTimeout(S._clickT); S._clickT = null; play(d.gid); }
+          else { S._clickGid = d.gid; S._clickT = setTimeout(() => { S._clickT = null; openDetail(d.gid); }, 260); }
+          break;
+        }
         if (same && Input.mode === 'pad') play(d.gid); // manette : A = jouer
         break;
       }
@@ -477,10 +487,24 @@
       case 'update-open': api('/api/update/open', {}); break;
     }
   });
-  document.addEventListener('dblclick', (e) => {
-    const c = e.target.closest('[data-gid]');
-    if (c) play(c.dataset.gid);
+  // Souris : survoler un élément le met en avant (comme le clavier), la molette fait défiler les rangées
+  let lastMouse = { x: -1, y: -1 };
+  document.addEventListener('mousemove', (e) => {
+    if (e.clientX === lastMouse.x && e.clientY === lastMouse.y) return; // pas un vrai mouvement (le contenu a défilé)
+    lastMouse = { x: e.clientX, y: e.clientY };
+    const el = e.target.closest && e.target.closest('.f');
+    if (!el || el.tagName === 'INPUT' || el === document.activeElement) return;
+    const a = document.activeElement;
+    if (a && a.tagName === 'INPUT') return; // on ne coupe pas une saisie en cours
+    el.focus({ preventScroll: true });
   });
+  document.addEventListener('wheel', (e) => {
+    const row = e.target.closest && e.target.closest('.carousel');
+    if (row && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); row.scrollLeft += e.deltaY; }
+  }, { passive: false });
+  // Bouton « précédent » de la souris, et pas de menu contextuel du navigateur
+  document.addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); back(); } });
+  document.addEventListener('contextmenu', (e) => { if (!(e.target.tagName === 'INPUT')) e.preventDefault(); });
   document.addEventListener('input', (e) => {
     if (e.target.id === 'search') { S.query = e.target.value; refreshGrid(); }
     if (e.target.id === 'args' && S.detail) { clearTimeout(S._argsT); S._argsT = setTimeout(() => api('/api/edit', { id: S.detail, args: e.target.value }), 500); }
@@ -513,12 +537,12 @@
     const on = !S.settings.fullscreen;
     S.settings.fullscreen = on;
     await api('/api/fullscreen', { on });
-    if (S.screen === 'settings') render({ keep: true });
+    render({ keep: true });
   }
 
   // Actions des boutons de la manette qui dépendent de l'écran
   Input.onAction = function (a) {
-    if (a === 'fullscreen') { toggleFullscreen(); return true; }
+    if (a === 'fullscreen' || a === 'menu') { toggleFullscreen(); return true; }
     const active = document.activeElement;
     const typing = active && active.tagName === 'INPUT';
     if (a === 'back') { if (typing) active.blur(); back(); return true; }

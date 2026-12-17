@@ -20,7 +20,8 @@ fn main() {
             let allowed = format!("{address}/");
             let window = WebviewWindowBuilder::new(tauri_app, "main", WebviewUrl::External(address.parse()?))
                 .title("Orbit")
-                .inner_size(1600.0, 900.0)
+                .inner_size(1280.0, 720.0)
+                .center()
                 .min_inner_size(960.0, 540.0)
                 .fullscreen(app.settings().fullscreen)
                 // Laisse le glisser-déposer à la page
