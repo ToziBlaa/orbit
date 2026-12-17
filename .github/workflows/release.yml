@@ -5,6 +5,7 @@ name: Version
 on:
   push:
     tags: ["v*"]
+    branches: [ci]   # essai à blanc (temporaire) : fabrique les fichiers sans publier
   workflow_dispatch:
 
 permissions:
