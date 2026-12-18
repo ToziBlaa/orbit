@@ -91,7 +91,9 @@ h1, h2, h3, p { margin: 0; }
   border: 1.5px solid var(--edge); font-size: 17px; font-weight: 500; white-space: nowrap;
 }
 .btn:hover { background: rgba(255, 255, 255, .08); }
-.btn.glyph { padding-left: 14px; }
+.btn.glyph { padding-left: 26px; }
+body.padmode .btn.glyph { padding-left: 14px; }
+.sh:empty { display: none; }
 .tab:focus, .btn:focus, .tab:focus-visible, .btn:focus-visible { outline: none; }
 .btn.f:focus { outline: 3px solid #fff; outline-offset: 4px; }
 .btn.primary { background: #f3f3f1; color: #0f1012; border-color: #f3f3f1; font-weight: 600; }
@@ -214,6 +216,12 @@ dl.kv dd { margin: 0; text-align: right; }
 .setrow .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 21px; height: 21px; border-radius: 50%; background: var(--mut); transition: left .15s; }
 .setrow .sw.on { background: #f3f3f1; border-color: #f3f3f1; }
 .setrow .sw.on::after { left: 27px; background: #0f1012; }
+/* liste des raccourcis */
+.keys { margin: 22px 0 6px; display: flex; flex-direction: column; gap: 12px; }
+.kgrp { background: var(--surf); border-radius: 10px; padding: 18px 22px 12px; }
+.kgrp h2 { font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mut); margin-bottom: 8px; }
+.krow { display: flex; align-items: center; gap: 18px; min-height: 42px; font-size: 16px; color: var(--mut2); }
+.krow .kk { display: flex; align-items: center; gap: 6px; flex: none; width: 240px; }
 .about { margin-top: 26px; font-size: 14px; line-height: 1.6; color: var(--mut); }
 
 /* ---------- fenêtres et messages ---------- */

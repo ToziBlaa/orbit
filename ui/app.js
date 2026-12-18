@@ -3,7 +3,9 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const dec = (s) => String(s || '').replace(/&(quot|amp|lt|gt|apos|nbsp|#x27|#\d+);/g, (m, e) => ({ quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: ' ', '#x27': "'" }[e] ?? String.fromCharCode(+e.slice(1))));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const G = (a, s) => Input.glyph(a, s);
+  // Les symboles de boutons et la barre d'aide ne s'affichent qu'avec une manette ; les raccourcis clavier sont listés dans les Réglages
+  const G = (a, s) => (Input.mode === 'pad' ? Input.glyph(a, s) : '');
+  const syncMode = () => document.body.classList.toggle('padmode', Input.mode === 'pad');
 
   const S = {
     games: [], scanning: false, enriching: 0, update: { current: '', latest: '', available: false, ready: false, can_self_update: false, error: '', checked_at: 0 }, update_checking: false, settings: { fullscreen: false, sounds: true }, steam_found: true, epic_found: false,
@@ -134,7 +136,8 @@
   function hint(a, label) { return `<span class="hint">${G(a)}${label}</span>`; }
   function footHTML() {
     let h = '';
-    if (S.modal) h = hint('confirm', 'Choisir') + hint('back', 'Fermer');
+    if (Input.mode !== 'pad') h = '';
+    else if (S.modal) h = hint('confirm', 'Choisir') + hint('back', 'Fermer');
     else if (S.screen === 'home') h = hint('confirm', 'Jouer (maintenir)') + hint('x', 'Détails') + hint('y', 'Rechercher') + `<span class="hint">${G('lb')}${G('rb')} Onglets</span>`;
     else if (S.screen === 'library') h = hint('confirm', 'Jouer (maintenir)') + hint('x', 'Détails') + hint('y', 'Trier') + `<span class="hint">${G('lt')}${G('rt')} Source</span>` + hint('back', 'Retour');
     else if (S.screen === 'detail') h = hint('confirm', 'Jouer (maintenir)') + hint('x', 'Redétecter') + hint('y', 'Favori') + hint('back', 'Retour');
@@ -268,11 +271,47 @@
     if (u.available) return `Version ${u.latest} disponible`;
     return u.checked_at ? 'Tu as la dernière version' : '';
   }
+  // Liste des raccourcis : le seul endroit où les touches du clavier sont montrées
+  function shortcutsHTML() {
+    const k = (t) => `<span class="key">${t}</span>`;
+    const pg = (a) => Input.padGlyph(a, 26);
+    const group = (title, items) => `<div class="kgrp"><h2>${title}</h2>${items.map(([keys, text]) => `<div class="krow"><span class="kk">${keys}</span><span>${text}</span></div>`).join('')}</div>`;
+    return `<div class="keys">`
+      + group('Clavier', [
+        [k('←') + k('↑') + k('↓') + k('→'), 'Se déplacer'],
+        [k('Entrée'), 'Jouer (maintenir 1 seconde) ou valider'],
+        [k('Échap') + k('⌫'), 'Retour'],
+        [k('X'), 'Détails, redétecter'],
+        [k('Y'), 'Rechercher, trier, favori'],
+        [k('Q') + k('E'), 'Onglet précédent, suivant'],
+        [k('Pg↑') + k('Pg↓'), 'Source précédente, suivante (Bibliothèque)'],
+        [k('F11') + k('M'), 'Plein écran'],
+      ])
+      + group('Souris', [
+        [k('Survol'), 'Sélectionner un jeu'],
+        [k('Clic'), 'Ouvrir la fiche du jeu'],
+        [k('Clic maintenu'), 'Sur « Jouer » : lancer le jeu (1 seconde)'],
+        [k('Molette'), 'Faire défiler une rangée ou une liste'],
+        [k('Bouton précédent'), 'Retour'],
+      ])
+      + group(`Manette ${esc(Input.padName())}`, [
+        [k('Croix') + k('Stick'), 'Se déplacer'],
+        [pg('confirm'), 'Jouer (maintenir 1 seconde) ou valider'],
+        [pg('back'), 'Retour'],
+        [pg('x'), 'Détails, redétecter'],
+        [pg('y'), 'Rechercher, trier, favori'],
+        [pg('lb') + pg('rb'), 'Onglet précédent, suivant'],
+        [pg('lt') + pg('rt'), 'Source précédente, suivante (Bibliothèque)'],
+        [pg('menu'), 'Plein écran'],
+      ])
+      + `</div>`;
+  }
   function settingsHTML() {
     const u = S.update;
     const rows = [
       `<button class="setrow f" data-k="s:fs" data-autofocus data-act="fullscreen">Plein écran<span class="sw ${S.settings.fullscreen ? 'on' : ''}"></span></button>`,
       `<button class="setrow f" data-k="s:sounds" data-act="sounds">Sons de l'interface<span class="sw ${S.settings.sounds ? 'on' : ''}"></span></button>`,
+      `<button class="setrow f" data-k="s:keys" data-act="keys">Afficher les raccourcis<span class="sw ${S.showKeys !== false ? 'on' : ''}"></span></button>`,
       `<button class="setrow f" data-k="s:auto" data-act="autoupdate">Mises à jour automatiques<span class="sw ${S.settings.auto_update ? 'on' : ''}"></span></button>`,
       `<button class="setrow f" data-k="s:upd" data-act="update-check">Rechercher des mises à jour<span class="d">${esc(updateStatus())}</span></button>`,
     ];
@@ -284,7 +323,7 @@
       `<div class="setrow" style="color:var(--mut2)">Epic Games<span class="d">${S.epic_found ? 'détecté' : 'introuvable'}</span></div>`,
       `<button class="setrow f" data-k="s:quit" data-act="quit">Quitter Orbit</button>`,
     );
-    return `<div class="settings" data-scroll="settings"><h1>Réglages</h1>${rows.join('')}
+    return `<div class="settings" data-scroll="settings"><h1>Réglages</h1>${rows.join('')}${S.showKeys !== false ? shortcutsHTML() : ''}
       <p class="about">Orbit ${esc(u.current)} · informations des jeux : magasin Steam et Wikipédia, sans compte ni clé.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers de Steam et d'Epic.</p></div>`;
   }
 
@@ -537,6 +576,7 @@
       case 'm-search': modalSearch(); break;
       case 'fullscreen': Sound.play(S.settings.fullscreen ? 'off' : 'on'); toggleFullscreen(); break;
       case 'sounds': S.settings.sounds = !S.settings.sounds; Sound.enabled = S.settings.sounds; Sound.play(S.settings.sounds ? 'on' : 'off'); api('/api/sounds', { on: S.settings.sounds }); render({ keep: true }); break;
+      case 'keys': S.showKeys = !(S.showKeys !== false); Sound.play(S.showKeys ? 'on' : 'off'); render({ keep: true }); break;
       case 'quit': api('/api/quit', {}); break;
       case 'autoupdate': Sound.play(S.settings.auto_update ? 'off' : 'on'); S.settings.auto_update = !S.settings.auto_update; api('/api/autoupdate', { on: S.settings.auto_update }); render({ keep: true }); break;
       case 'update-check': S.update_checking = true; render({ keep: true }); api('/api/update/check', {}).then(() => pollUntilIdle()); break;
@@ -659,7 +699,8 @@
     }
     return false;
   };
-  Input.onPadChange = () => render({ keep: true });
+  Input.onPadChange = () => { syncMode(); render({ keep: true }); };
+  syncMode();
 
   // ---------------------------------------------------------------- démarrage
 

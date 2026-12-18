@@ -30,8 +30,12 @@
 
   /** Symbole d'une action selon la manette détectée (ou touche du clavier). */
   Input.glyph = function (action, size) {
-    size = size || 28;
     if (Input.mode !== 'pad') return `<span class="key">${KEYS[action] || action}</span>`;
+    return Input.padGlyph(action, size);
+  };
+  /** Symbole d'une action sur la manette détectée, quel que soit l'appareil en cours d'utilisation */
+  Input.padGlyph = function (action, size) {
+    size = size || 28;
     const p = PADS[Input.pad];
     const label = p[action];
     if (['lb', 'rb', 'lt', 'rt', 'menu'].includes(action)) return `<span class="shoulder">${label}</span>`;
