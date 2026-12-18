@@ -27,6 +27,8 @@ Les launchers de chaque boutique ont leur propre interface, rarement pensée pou
 - **Pas de lancement par erreur** : pour lancer un jeu, on maintient la validation une seconde, avec un halo qui part du centre de la jaquette.
 - **Mises à jour intégrées** : Orbit cherche les nouvelles versions et les installe au lancement suivant (désactivable).
 - **Petits sons et animations discrets**, désactivables dans les réglages.
+- **Batterie** des portables (niveau, éclair pendant la charge), masquée sur un PC fixe.
+- **Raccourcis** listés dans les réglages ; les symboles de touches ne s'affichent qu'avec une manette.
 - **Symboles de boutons adaptés** : Xbox, PlayStation, Switch ou Steam Controller détectés tout seuls, affichés en blanc.
 - **Infos retrouvées par le titre** : genre, éditeur, année, description, jaquette et bannière.
 - **Sans clé, sans compte** : les sources sont ouvertes, donc tu peux le partager à des amis sans rien configurer.

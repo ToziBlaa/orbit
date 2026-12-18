@@ -8,7 +8,7 @@
   const syncMode = () => document.body.classList.toggle('padmode', Input.mode === 'pad');
 
   const S = {
-    games: [], scanning: false, enriching: 0, update: { current: '', latest: '', available: false, ready: false, can_self_update: false, error: '', checked_at: 0 }, update_checking: false, settings: { fullscreen: false, sounds: true }, steam_found: true, epic_found: false,
+    games: [], scanning: false, enriching: 0, update: { current: '', latest: '', available: false, ready: false, can_self_update: false, error: '', checked_at: 0 }, update_checking: false, settings: { fullscreen: false, sounds: true }, battery: { present: false }, steam_found: true, epic_found: false,
     screen: 'home', prev: 'home', sel: null, detail: null,
     filter: 'all', sort: 'recent', query: '',
     add: { step: 'browse', path: '', parent: null, entries: [], loading: false, file: '', title: '', args: '', cands: [], idx: -1, busy: false },
@@ -121,15 +121,35 @@
   function topHTML() {
     const cur = S.screen === 'detail' ? 'library' : S.screen;
     const tabs = [['home', 'Accueil'], ['library', 'Bibliothèque'], ['add', 'Ajouter'], ['settings', 'Réglages']];
-    return `<header class="top"><div class="brand">Orbit</div>
+    return `<header class="top${S.battery.present ? ' hasbatt' : ''}"><div class="brand">Orbit</div>
       <nav class="tabs"><span class="sh">${G('lb')}</span>${tabs.map(([k, l]) => `<button class="tab ${k === cur ? 'on' : ''}" tabindex="-1" data-k="tab:${k}" data-act="go" data-to="${k}">${l}</button>`).join('')}<span class="sh">${G('rb')}</span></nav>
-      <div class="clock">${syncText()} · <b id="clock">${clock()}</b></div>
+      <div class="clock">${syncText()} · <b id="clock">${clock()}</b></div>${battHTML()}
       <button class="fsbtn" tabindex="-1" data-act="fullscreen" aria-label="${S.settings.fullscreen ? 'Quitter le plein écran' : 'Plein écran'}" title="${S.settings.fullscreen ? 'Quitter le plein écran (F11)' : 'Plein écran (F11)'}">${fsIcon(S.settings.fullscreen)}</button></header>`;
   }
   // Coins qui s'écartent (entrer en plein écran) ou se resserrent (en sortir)
   const fsIcon = (on) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${on
     ? '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'
     : '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'}</svg>`;
+  // Batterie (portables seulement) : niveau, éclair quand elle charge, rouge quand elle est presque vide
+  function battHTML() {
+    const b = S.battery;
+    if (!b || !b.present) return '';
+    const pct = Math.max(0, Math.min(100, b.percent | 0));
+    const low = pct <= 20 && !b.charging;
+    const tip = `Batterie ${pct} %` + (b.charging ? ', en charge' : b.plugged ? ', chargeur branché' : '');
+    const bolt = b.charging ? '<svg class="bolt" width="9" height="14" viewBox="0 0 9 14" aria-hidden="true"><path d="M5.6 0L0 8.1h3.7L3 14l6-8.3H5.3z" fill="currentColor"/></svg>' : '';
+    return `<span class="batt${low ? ' low' : ''}" id="batt" title="${tip}" aria-label="${tip}"><svg width="30" height="14" viewBox="0 0 30 14" aria-hidden="true"><rect x=".75" y=".75" width="25" height="12.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="27.2" y="4.5" width="2.3" height="5" rx="1" fill="currentColor"/><rect x="3" y="3" width="${(20 * pct / 100).toFixed(1)}" height="8" rx="1.4" fill="currentColor"/></svg>${bolt}<b>${pct}%</b></span>`;
+  }
+  async function pollBattery() {
+    const b = await api('/api/battery');
+    if (!b) return;
+    const was = S.battery;
+    S.battery = b;
+    if (JSON.stringify(was) === JSON.stringify(b)) return;
+    if (was.present !== b.present) { render({ keep: true }); return; }
+    const el = $('#batt');
+    if (el) el.outerHTML = battHTML();
+  }
   const clock = () => new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   const syncText = () => (S.scanning ? 'Analyse en cours…' : S.enriching > 0 ? `Récupération des infos (${S.enriching})…` : S.update.ready ? `Mise à jour ${S.update.latest} prête` : 'Bibliothèque à jour');
 
@@ -719,8 +739,11 @@
   scale();
   window.addEventListener('resize', scale);
   setInterval(() => { const c = $('#clock'); if (c) c.textContent = clock(); }, 20000);
+  setInterval(pollBattery, 30000);
+  window.addEventListener('focus', pollBattery);
   (async function init() {
     render();
+    pollBattery();
     await refresh(true);
     await api('/api/scan', {});
     S.scanning = true;

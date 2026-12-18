@@ -2,6 +2,7 @@
 //! Utilisé par la fenêtre (main.rs) et par la ligne de commande (bin/orbit-cli.rs).
 
 pub mod app;
+pub mod battery;
 pub mod epic;
 pub mod launch;
 pub mod meta;

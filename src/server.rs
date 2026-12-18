@@ -226,6 +226,10 @@ fn route(app: &Arc<App>, method: &Method, path: &str, query: &str, body: &str) -
             "/api/state" => ok(serde_json::to_value(app.state()).unwrap_or(Value::Null)),
             "/api/fs" => ok(list_fs(&query_param(query, "path"))),
             "/api/ping" => ok(json!({ "ok": true })),
+            "/api/battery" => ok(match crate::battery::read() {
+                Some(b) => json!({ "present": true, "percent": b.percent, "charging": b.charging, "plugged": b.plugged }),
+                None => json!({ "present": false }),
+            }),
             p if p.starts_with("/api/") => Resp::NotFound,
             p if p.starts_with("/art/") => art_file(p),
             p => static_file(p),

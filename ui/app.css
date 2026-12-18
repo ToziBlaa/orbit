@@ -57,6 +57,11 @@ h1, h2, h3, p { margin: 0; }
 .sh { margin: 0 12px; }
 .clock { width: 242px; text-align: right; font-size: 15px; color: var(--mut); }
 .clock b { color: #fff; font-weight: 600; }
+.batt { display: inline-flex; align-items: center; gap: 7px; margin-left: 20px; font-size: 15px; color: var(--mut); white-space: nowrap; }
+.batt b { color: #fff; font-weight: 600; }
+.batt .bolt { margin-right: -1px; }
+.batt.low, .batt.low b { color: #ff7a7a; }
+.top.hasbatt .brand { width: 180px; }
 .fsbtn { margin-left: 18px; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; color: var(--mut); }
 .fsbtn:hover { color: #fff; background: rgba(255, 255, 255, .09); }
 .fsbtn:focus, .fsbtn:focus-visible { outline: none; }
