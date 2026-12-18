@@ -1,10 +1,10 @@
 //! Orbit en ligne de commande : sert à tester sans fenêtre.
 //!   orbit-cli serve [port]     interface dans un navigateur (http://127.0.0.1:port)
-//!   orbit-cli scan             liste les jeux Steam et Epic installés
+//!   orbit-cli scan             liste les jeux installés (Steam, Epic, Ubisoft, GOG)
 //!   orbit-cli search <titre>   cherche des métadonnées
 //!   orbit-cli guess <exe>      devine le titre d'un exécutable
 
-use orbit::{app::App, epic, meta, steam};
+use orbit::{app::App, epic, meta, steam, stores};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -46,6 +46,11 @@ fn main() {
             println!("Epic : {} jeu(x)", epic.len());
             for g in epic {
                 println!("  [epic {}] {}", g.app_name, g.title);
+            }
+            let others = stores::scan();
+            println!("Ubisoft Connect : {} · GOG Galaxy : {}", if stores::ubisoft_installed() { "installé" } else { "absent" }, if stores::gog_installed() { "installé" } else { "absent" });
+            for g in others {
+                println!("  [{}] {}  ({})", g.source, g.title, g.install_dir);
             }
         }
         Some("search") => {

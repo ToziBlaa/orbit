@@ -42,14 +42,14 @@ pub fn split_args(line: &str) -> Vec<String> {
 }
 
 /// Lance le jeu. Renvoie le processus quand c'est un exécutable lancé directement,
-/// pour pouvoir mesurer le temps de jeu ; Steam et Epic le gèrent eux-mêmes.
+/// pour pouvoir mesurer le temps de jeu ; Steam, Epic et Ubisoft le gèrent eux-mêmes.
 pub fn launch(game: &Game) -> Result<Option<Child>, String> {
     match &game.launch {
         Launch::Steam { appid } => {
             open_uri(&format!("steam://rungameid/{appid}")).map_err(|e| e.to_string())?;
             Ok(None)
         }
-        Launch::Epic { uri, .. } => {
+        Launch::Epic { uri, .. } | Launch::Uri { uri } => {
             open_uri(uri).map_err(|e| e.to_string())?;
             Ok(None)
         }

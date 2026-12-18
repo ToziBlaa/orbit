@@ -5,7 +5,7 @@
 # Orbit
 
 **Un launcher de jeux sobre, pilotable à la manette, au clavier ou à la souris.**
-Steam, Epic et tes jeux perso au même endroit, avec leurs infos retrouvées automatiquement à partir du titre. Aucun compte, aucune clé d'API.
+Steam, Epic, Ubisoft Connect, GOG Galaxy et tes jeux perso au même endroit, avec leurs infos retrouvées automatiquement à partir du titre. Aucun compte, aucune clé d'API.
 
 ![Licence MIT](https://img.shields.io/badge/licence-MIT-white?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2021-white?style=flat-square&logo=rust&logoColor=black)
@@ -22,7 +22,7 @@ Steam, Epic et tes jeux perso au même endroit, avec leurs infos retrouvées aut
 
 Les launchers de chaque boutique ont leur propre interface, rarement pensée pour un canapé. Orbit les réunit dans une seule bibliothèque sobre, lisible de loin et utilisable sans clavier ni souris.
 
-- **Toute ta bibliothèque au même endroit** : jeux Steam installés, jeux Epic installés, et n'importe quel programme que tu ajoutes à la main (`.exe`, AppImage, `.app`, script).
+- **Toute ta bibliothèque au même endroit** : jeux installés de Steam, Epic, Ubisoft Connect et GOG Galaxy, et n'importe quel programme que tu ajoutes à la main (`.exe`, AppImage, `.app`, script).
 - **Manette, clavier ou souris** : navigation à la croix directionnelle ou au stick, raccourcis sur les boutons. Orbit s'ouvre dans une fenêtre ; un bouton (ou F11) passe en plein écran.
 - **Pas de lancement par erreur** : pour lancer un jeu, on maintient la validation une seconde, avec un halo qui part du centre de la jaquette.
 - **Mises à jour intégrées** : Orbit cherche les nouvelles versions et les installe au lancement suivant (désactivable).
@@ -32,7 +32,7 @@ Les launchers de chaque boutique ont leur propre interface, rarement pensée pou
 - **Symboles de boutons adaptés** : Xbox, PlayStation, Switch ou Steam Controller détectés tout seuls, affichés en blanc.
 - **Infos retrouvées par le titre** : genre, éditeur, année, description, jaquette et bannière.
 - **Sans clé, sans compte** : les sources sont ouvertes, donc tu peux le partager à des amis sans rien configurer.
-- **Lecture seule** : Orbit lit les dossiers de Steam et d'Epic, il ne modifie jamais tes jeux.
+- **Lecture seule** : Orbit lit les dossiers de Steam et d'Epic et le registre d'Ubisoft Connect et de GOG, il ne modifie jamais tes jeux.
 
 ## Aperçu
 
@@ -113,9 +113,10 @@ Le moteur est une bibliothèque Rust, la fenêtre est une fenêtre [Tauri 2](htt
 src/
   steam.rs       lecture de Steam (registre, libraryfolders.vdf, appmanifest, temps de jeu)
   epic.rs        lecture d'Epic Games Launcher (journal des installations récent, manifestes classiques)
+  stores.rs      Ubisoft Connect et GOG Galaxy (registre Windows, en lecture seule)
   updater.rs     mises à jour depuis les Releases GitHub (téléchargement vérifié, installation au lancement)
   meta.rs        recherche par titre : Steam, Wikipédia, Wikidata, score de confiance
-  launch.rs      lancement (steam://, com.epicgames.launcher://, exécutable)
+  launch.rs      lancement (steam://, com.epicgames.launcher://, uplay://, exécutable)
   app.rs         bibliothèque, analyse en arrière-plan, sauvegarde atomique
   server.rs      API JSON locale et fichiers de l'interface
   main.rs        fenêtre Tauri (fenêtrée, plein écran en option)
@@ -131,7 +132,7 @@ Tester l'interface sans la fenêtre, dans un navigateur :
 
 ```powershell
 .\serve-dev.bat          # http://127.0.0.1:7878, l'interface est relue depuis ui/
-orbit-cli scan           # liste les jeux Steam et Epic trouvés
+orbit-cli scan           # liste les jeux Steam, Epic, Ubisoft et GOG trouvés
 orbit-cli search "hollow knight"
 ```
 
@@ -145,7 +146,7 @@ cargo test --release
 
 | | État |
 | --- | --- |
-| Windows 11 | Utilisé au quotidien : Steam, Epic (Among Us), manette PS5 en USB, souris, clavier. |
+| Windows 11 | Utilisé au quotidien : Steam, Epic (Among Us), Ubisoft Connect (Brawlhalla) et GOG (Beneath a Steel Sky) testés avec de vrais jeux, manette PS5 en USB, souris, clavier. |
 | Ubuntu 24.04, Debian 13, Arch | Compilation, tests et test de fumée dans de vraies installations ; fenêtre vue sous Ubuntu avec de vrais jeux Steam. Pas de manette testée sous Linux. |
 | macOS | Compilé et testé par l'intégration continue uniquement, jamais lancé sur un Mac. |
 | Manettes Xbox, Switch, Steam Controller | Détection écrite d'après les identifiants des manettes, pas encore essayée avec le vrai matériel. |
@@ -153,7 +154,7 @@ cargo test --release
 ## Limites connues
 
 - **Pas de clavier à l'écran** : la saisie de texte (recherche, titre, options de lancement) se fait au clavier.
-- **Epic sous Linux** : l'Epic Games Launcher n'existe pas sous Linux, seuls Steam et les jeux ajoutés à la main sont pris en charge.
+- **Epic sous Linux** : l'Epic Games Launcher n'existe pas sous Linux, seuls Steam et les jeux ajoutés à la main sont pris en charge. Même chose pour Ubisoft Connect et GOG Galaxy (Windows seulement pour l'instant).
 - **Jeux non Steam** : seule une jaquette est récupérée, pas de bannière ni de logo.
 - Les utilitaires Steam (comme Lossless Scaling) apparaissent comme des jeux ; tu peux les retirer depuis leur fiche.
 - L'API du magasin Steam n'est pas documentée officiellement et peut changer.
@@ -161,7 +162,7 @@ cargo test --release
 ## Crédits
 
 - Icônes du pied de page (clavier, souris, Xbox, PlayStation, Steam) : [Font Awesome Free](https://fontawesome.com), licence CC BY 4.0. L'icône Switch est un dessin maison.
-- Les noms et logos de Steam, Epic Games, Xbox, PlayStation et Nintendo appartiennent à leurs propriétaires. Orbit n'est affilié à aucun d'eux.
+- Les noms et logos de Steam, Epic Games, Ubisoft, GOG, Xbox, PlayStation et Nintendo appartiennent à leurs propriétaires. Orbit n'est affilié à aucun d'eux.
 
 ## Licence
 

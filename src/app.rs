@@ -1,7 +1,7 @@
 //! État du launcher : bibliothèque, réglages, analyse des jeux installés.
 
 use crate::model::*;
-use crate::{epic, launch, meta, paths, steam, updater};
+use crate::{epic, launch, meta, paths, steam, stores, updater};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
@@ -39,6 +39,8 @@ pub struct StateView {
     settings: Settings,
     steam_found: bool,
     epic_found: bool,
+    ubisoft_found: bool,
+    gog_found: bool,
     update: updater::UpdateInfo,
     update_checking: bool,
 }
@@ -208,6 +210,8 @@ impl App {
             update_checking: self.update_checking.load(Ordering::Relaxed),
             steam_found: steam::steam_root().is_some(),
             epic_found: epic::installed(),
+            ubisoft_found: stores::ubisoft_installed(),
+            gog_found: stores::gog_installed(),
         }
     }
 
@@ -223,10 +227,11 @@ impl App {
         r
     }
 
-    /// Relit Steam et Epic, met la bibliothèque à jour (sans rien perdre des réglages).
+    /// Relit Steam, Epic, Ubisoft et GOG, met la bibliothèque à jour (sans rien perdre des réglages).
     pub fn scan(&self) {
         let steam_games = steam::scan();
         let epic_games = epic::scan();
+        let store_games = stores::scan();
         let now = paths::now();
         {
             let mut lib = self.lib.lock().unwrap();
@@ -271,6 +276,28 @@ impl App {
                         source: "epic".into(),
                         launch: Launch::Epic { app_name: e.app_name, uri: e.uri },
                         install_dir: e.install_dir,
+                        meta: Meta::default(),
+                        last_played: 0,
+                        play_seconds: 0,
+                        favorite: false,
+                        hidden: false,
+                        added: now,
+                        installed: true,
+                    });
+                }
+            }
+            for s in store_games {
+                if let Some(g) = lib.games.iter_mut().find(|g| g.id == s.id) {
+                    g.installed = true;
+                    g.install_dir = s.install_dir;
+                    g.launch = s.launch;
+                } else {
+                    lib.games.push(Game {
+                        id: s.id,
+                        title: s.title,
+                        source: s.source.into(),
+                        launch: s.launch,
+                        install_dir: s.install_dir,
                         meta: Meta::default(),
                         last_played: 0,
                         play_seconds: 0,

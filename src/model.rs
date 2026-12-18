@@ -51,6 +51,8 @@ pub struct Meta {
 pub enum Launch {
     Steam { appid: u64 },
     Epic { app_name: String, uri: String },
+    /// Lien ouvert par le lanceur du jeu (ex. uplay://launch/…)
+    Uri { uri: String },
     Exe { path: String, args: String, workdir: String },
 }
 
@@ -58,7 +60,7 @@ pub enum Launch {
 pub struct Game {
     pub id: String,
     pub title: String,
-    /// "steam", "epic" ou "custom"
+    /// "steam", "epic", "ubisoft", "gog" ou "custom"
     pub source: String,
     pub launch: Launch,
     #[serde(default)]

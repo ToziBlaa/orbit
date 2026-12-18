@@ -14,8 +14,9 @@
     add: { step: 'browse', path: '', parent: null, entries: [], loading: false, file: '', title: '', args: '', cands: [], idx: -1, busy: false },
     modal: null,
   };
-  const SOURCES = [['all', 'Tous les jeux'], ['steam', 'Steam'], ['epic', 'Epic Games'], ['custom', 'Personnalisés']];
-  const SRC_NAME = { steam: 'Steam', epic: 'Epic Games', custom: 'Perso' };
+  const SOURCES = [['all', 'Tous les jeux'], ['steam', 'Steam'], ['epic', 'Epic Games'], ['ubisoft', 'Ubisoft Connect'], ['gog', 'GOG Galaxy'], ['custom', 'Personnalisés']];
+  const SRC_NAME = { steam: 'Steam', epic: 'Epic Games', ubisoft: 'Ubisoft Connect', gog: 'GOG Galaxy', custom: 'Perso' };
+  const LAUNCHER = { steam: 'Steam', epic: 'Epic Games Launcher', ubisoft: 'Ubisoft Connect' };
 
   // ---------------------------------------------------------------- utilitaires
 
@@ -169,7 +170,7 @@
   function emptyHTML() {
     const note = S.scanning ? '<span class="spin"></span>' : '';
     return `<div class="empty">${note}<h2>${S.scanning ? 'Analyse de ta bibliothèque…' : 'Aucun jeu pour le moment'}</h2>
-      <p>${S.scanning ? 'Orbit cherche tes jeux Steam et Epic.' : S.steam_found ? 'Aucun jeu installé trouvé sur Steam ou Epic. Tu peux aussi ajouter un jeu à la main.' : "Steam n'a pas été trouvé sur ce PC. Tu peux ajouter tes jeux à la main."}</p>
+      <p>${S.scanning ? 'Orbit cherche tes jeux Steam, Epic, Ubisoft et GOG.' : S.steam_found ? 'Aucun jeu installé trouvé dans tes lanceurs. Tu peux aussi ajouter un jeu à la main.' : "Steam n'a pas été trouvé sur ce PC. Tu peux ajouter tes jeux à la main."}</p>
       <div class="btnrow"><button class="btn primary f" data-autofocus data-k="e:add" data-act="go" data-to="add">Ajouter un jeu</button><button class="btn f" data-k="e:scan" data-act="scan">Réanalyser</button></div></div>`;
   }
 
@@ -239,7 +240,7 @@
         <div class="rowf"><span class="k">Dernière partie</span><span class="v">${esc(fmtLast(g.last_played))}</span></div>
         <div class="rowf"><span class="k">Dossier</span><span class="v mono">${esc(g.install_dir || '—')}</span></div>
         ${exe ? `<div class="rowf"><span class="k">Exécutable</span><span class="v mono">${esc(g.launch.path)}</span></div>
-        <div class="rowf"><span class="k">Options</span><input class="f" data-k="d:args" id="args" type="text" value="${esc(g.launch.args)}" placeholder="ex. -windowed" aria-label="Options de lancement"></div>` : `<div class="rowf"><span class="k">Lancé via</span><span class="v">${g.source === 'steam' ? 'Steam' : 'Epic Games Launcher'}</span></div>`}</div>
+        <div class="rowf"><span class="k">Options</span><input class="f" data-k="d:args" id="args" type="text" value="${esc(g.launch.args)}" placeholder="ex. -windowed" aria-label="Options de lancement"></div>` : `<div class="rowf"><span class="k">Lancé via</span><span class="v">${LAUNCHER[g.source] || SRC_NAME[g.source] || '—'}</span></div>`}</div>
         <div class="card2"><h3>Métadonnées</h3>
         <div class="rowf"><span class="k">Genre</span><span class="v">${esc(genres(g))}</span></div>
         <div class="rowf"><span class="k">Éditeur</span><span class="v">${esc(g.meta.developer || '—')}</span></div>
@@ -338,9 +339,11 @@
     if (u.ready) rows.push(`<button class="setrow f" data-k="s:apply" data-act="update-apply">Redémarrer et installer la version ${esc(u.latest)}</button>`);
     else if (u.available && !u.can_self_update) rows.push(`<button class="setrow f" data-k="s:dl" data-act="update-open">Télécharger la version ${esc(u.latest)}</button>`);
     rows.push(
-      `<button class="setrow f" data-k="s:scan" data-act="scan">Réanalyser Steam et Epic<span class="d">${S.scanning ? 'En cours…' : ''}</span></button>`,
+      `<button class="setrow f" data-k="s:scan" data-act="scan">Réanalyser la bibliothèque<span class="d">${S.scanning ? 'En cours…' : ''}</span></button>`,
       `<div class="setrow" style="color:var(--mut2)">Steam<span class="d">${S.steam_found ? 'détecté' : 'introuvable'}</span></div>`,
       `<div class="setrow" style="color:var(--mut2)">Epic Games<span class="d">${S.epic_found ? 'détecté' : 'introuvable'}</span></div>`,
+      `<div class="setrow" style="color:var(--mut2)">Ubisoft Connect<span class="d">${S.ubisoft_found ? 'détecté' : 'introuvable'}</span></div>`,
+      `<div class="setrow" style="color:var(--mut2)">GOG Galaxy<span class="d">${S.gog_found ? 'détecté' : 'introuvable'}</span></div>`,
       `<button class="setrow f" data-k="s:quit" data-act="quit">Quitter Orbit</button>`,
     );
     return `<div class="settings" data-scroll="settings"><h1>Réglages</h1>${rows.join('')}${S.showKeys !== false ? shortcutsHTML() : ''}
@@ -408,7 +411,7 @@
     const st = await api('/api/state');
     if (!st) return;
     Sound.enabled = st.settings.sounds !== false;
-    Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, update: st.update, update_checking: st.update_checking, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found });
+    Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, update: st.update, update_checking: st.update_checking, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found, ubisoft_found: st.ubisoft_found, gog_found: st.gog_found });
     if (force || before !== signature()) {
       // On ne remplace pas ce que l'utilisateur est en train de taper
       const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
