@@ -122,10 +122,11 @@
   function topHTML() {
     const cur = S.screen === 'detail' ? 'library' : S.screen;
     const tabs = [['home', 'Accueil'], ['library', 'Bibliothèque'], ['add', 'Ajouter'], ['settings', 'Réglages']];
-    return `<header class="top${S.battery.present ? ' hasbatt' : ''}"><div class="brand">Orbit</div>
+    const busy = S.scanning || S.enriching > 0 || S.update.ready;
+    return `<header class="top"><div class="brand"><svg class="logo" width="32" height="32" viewBox="0 0 340 340" fill="none" aria-hidden="true"><path d="M170 18L301.4 94v152L170 322 38.6 246V94z" stroke="currentColor" stroke-width="26" stroke-linejoin="miter"/><path d="M131 108v124l104-62z" fill="currentColor"/></svg><span>Orbit</span></div>
       <nav class="tabs"><span class="sh">${G('lb')}</span>${tabs.map(([k, l]) => `<button class="tab ${k === cur ? 'on' : ''}" tabindex="-1" data-k="tab:${k}" data-act="go" data-to="${k}">${l}</button>`).join('')}<span class="sh">${G('rb')}</span></nav>
-      <div class="clock">${syncText()} · <b id="clock">${clock()}</b></div>${battHTML()}
-      <button class="fsbtn" tabindex="-1" data-act="fullscreen" aria-label="${S.settings.fullscreen ? 'Quitter le plein écran' : 'Plein écran'}" title="${S.settings.fullscreen ? 'Quitter le plein écran (F11)' : 'Plein écran (F11)'}">${fsIcon(S.settings.fullscreen)}</button></header>`;
+      <div class="sys">${busy ? `<span class="stat"><i class="dot"></i>${syncText()}</span>` : ''}${battHTML()}<b id="clock">${clock()}</b>
+      <button class="fsbtn" tabindex="-1" data-act="fullscreen" aria-label="${S.settings.fullscreen ? 'Quitter le plein écran' : 'Plein écran'}" title="${S.settings.fullscreen ? 'Quitter le plein écran (F11)' : 'Plein écran (F11)'}">${fsIcon(S.settings.fullscreen)}</button></div></header>`;
   }
   // Coins qui s'écartent (entrer en plein écran) ou se resserrent (en sortir)
   const fsIcon = (on) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${on
@@ -164,6 +165,7 @@
     else if (S.screen === 'detail') h = hint('confirm', 'Jouer (maintenir)') + hint('x', 'Redétecter') + hint('y', 'Favori') + hint('back', 'Retour');
     else if (S.screen === 'add') h = hint('confirm', 'Choisir') + (S.add.step === 'detect' ? hint('y', 'Chercher à nouveau') : '') + hint('back', 'Retour');
     else h = hint('confirm', 'Valider') + hint('back', 'Retour');
+    if (Input.mode !== 'pad') return '';
     return `<footer class="foot">${h}<span class="grow"></span><span class="padinfo">${Input.deviceHTML()}</span></footer>`;
   }
 
@@ -183,8 +185,22 @@
       <button class="btn glyph" tabindex="-1" data-k="hero:detail" data-act="detail" data-id="${esc(g.id)}">${G('x', 28)}Détails</button></div>
       <div class="meta">${esc(metaLine(g))}</div></div>${artHTML(g)}`;
   }
+  const SRC_ICON = {
+  'ubisoft': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M7.5 13.5c.8 2.6 3 4 5.2 3.6 2.6-.5 4-2.8 3.5-5.2-.5-2.3-2.6-3.6-4.8-3.2-1.8.3-3 1.8-2.9 3.3"/></svg>',
+  'ea': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h9M4 12h7M4 16h9M16 8l-2 8M16 10l4 6"/></svg>',
+  'gog': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="6" width="17" height="12" rx="4"/><path d="M8 12h3M9.5 10.5v3M15 10.8v2.4M17.5 10.8v2.4"/></svg>',"all": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\"><rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.6\"/><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.6\"/><rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.6\"/><rect x=\"13.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.6\"/></svg>", "steam": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"15.2\" cy=\"9.6\" r=\"2.6\"/><path d=\"M3.4 10.8l5.6 2.3M9 13.1a2.2 2.2 0 1 0 1.3 2.9\"/></svg>", "epic": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M5 3.5h14v11.2c0 2.6-2.2 4.4-7 6-4.8-1.6-7-3.4-7-6z\"/><path d=\"M9.5 8.5h5M9.5 12h4M9.5 15.5h5M9.5 8.5v7\"/></svg>", "custom": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\" rx=\"3\"/><path d=\"M12 8v8M8 12h8\"/></svg>"};
   function cardHTML(g) {
-    return `<button class="card f ${S.sel === g.id ? 'sel' : ''}" ${S.sel === g.id ? 'data-autofocus' : ''} data-k="card:${esc(g.id)}" data-gid="${esc(g.id)}" data-act="card" aria-label="${esc(g.title)}">${coverHTML(g)}</button>`;
+    const sub = g.play_seconds >= 60 ? fmtPlay(g.play_seconds) : SRC_NAME[g.source];
+    return `<button class="card f ${S.sel === g.id ? 'sel' : ''}" ${S.sel === g.id ? 'data-autofocus' : ''} data-k="card:${esc(g.id)}" data-gid="${esc(g.id)}" data-act="card" aria-label="${esc(g.title)}">${coverHTML(g)}<span class="cap">${esc(g.title)}<small>${esc(sub)}</small></span></button>`;
+  }
+  function rowsHTML(list) {
+    const rows = [];
+    const played = list.filter((x) => x.last_played > 0);
+    rows.push(['Reprendre', (played.length ? played : list).slice(0, 12)]);
+    const fav = list.filter((x) => x.favorite);
+    if (fav.length) rows.push(['Favoris', fav]);
+    SOURCES.slice(1).forEach(([k, l]) => { const l2 = list.filter((x) => x.source === k); if (l2.length) rows.push([l, l2]); });
+    return rows.map(([t, l], i) => `<section class="row"><h2>${t}<small>${l.length}</small></h2><div class="carousel" data-scroll="car${i}">${l.slice(0, 24).map(cardHTML).join('')}</div></section>`).join('');
   }
   function homeHTML() {
     if (!S.games.length) return emptyHTML();
@@ -192,7 +208,7 @@
     const g = byId(S.sel) || list[0];
     S.sel = g.id;
     return `<div class="home"><div class="hero" id="hero">${heroHTML(g)}</div>
-      <section class="row"><h2>Reprendre</h2><div class="carousel" data-scroll="car">${list.slice(0, 24).map(cardHTML).join('')}</div></section></div>`;
+      ${rowsHTML(list)}</div>`;
   }
 
   // -- bibliothèque
@@ -206,7 +222,8 @@
     return `${pic}<div class="body"><div class="eyebrow">${esc(SRC_NAME[g.source])}</div><h2>${esc(g.title)}</h2>
       <p class="desc">${esc(dec(g.meta.description))}</p>
       <button class="btn primary glyph" tabindex="-1" data-k="panel:play" data-act="play" data-id="${esc(g.id)}">${G('confirm', 28)}Jouer</button>
-      <dl class="kv"><dt>Genre</dt><dd>${esc(genres(g))}</dd><dt>Éditeur</dt><dd>${esc(g.meta.developer || '—')}</dd><dt>Année</dt><dd>${g.meta.year || '—'}</dd><dt>Temps de jeu</dt><dd>${esc(fmtPlay(g.play_seconds))}</dd></dl>
+      <div class="chips">${(g.meta.genres || []).slice(0, 3).map((x) => `<span>${esc(x)}</span>`).join('')}</div>
+      <dl class="kv"><dt>Éditeur</dt><dd>${esc(g.meta.developer || '—')}</dd><dt>Année</dt><dd>${g.meta.year || '—'}</dd><dt>Temps de jeu</dt><dd>${esc(fmtPlay(g.play_seconds))}</dd><dt>Dernière partie</dt><dd>${esc(fmtLast(g.last_played))}</dd></dl>
       <div class="note">${esc(note)}</div></div>`;
   }
   function libHTML() {
@@ -216,11 +233,11 @@
     const counts = (k) => (k === 'all' ? S.games.length : S.games.filter((g) => g.source === k).length);
     const title = S.filter === 'all' ? 'Bibliothèque' : SOURCES.find((s) => s[0] === S.filter)[1];
     return `<div class="lib"><aside class="side"><div class="lbl">${G('lt')}Sources${G('rt')}</div>
-      ${SOURCES.map(([k, l]) => `<button class="src f ${S.filter === k ? 'on' : ''}" data-k="src:${k}" data-act="filter" data-v="${k}"><span>${l}</span><small>${counts(k)}</small></button>`).join('')}
+      ${SOURCES.map(([k, l]) => `<button class="src f ${S.filter === k ? 'on' : ''}" data-k="src:${k}" data-act="filter" data-v="${k}">${SRC_ICON[k]}<span>${l}</span><small>${counts(k)}</small></button>`).join('')}
       <div class="grow"></div><button class="btn f" data-k="side:add" data-act="go" data-to="add" style="width:100%;min-width:0;height:48px;font-size:16px;padding:0 16px">+&nbsp; Ajouter un jeu</button></aside>
       <section class="gridwrap"><div class="ghead"><h1>${esc(title)}</h1><span class="n">${list.length} jeux</span>
         <input class="search f" data-k="search" id="search" type="text" placeholder="Rechercher…" value="${esc(S.query)}" aria-label="Rechercher">
-        <span class="sort">${G('y', 24)}Trier : ${SORT_NAME[S.sort]}</span></div>
+        <span class="sort">${G('y', 24)}Trier : ${SORT_NAME[S.sort]}<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg></span></div>
         <div class="grid" id="grid" data-scroll="grid">${list.length ? list.map(cardHTML).join('') : '<p style="color:var(--mut2);padding:20px">Aucun jeu ne correspond.</p>'}</div></section>
       <aside class="panel" id="panel">${panelHTML(cur)}</aside></div>`;
   }
@@ -329,26 +346,32 @@
   }
   function settingsHTML() {
     const u = S.update;
-    const rows = [
-      `<button class="setrow f" data-k="s:fs" data-autofocus data-act="fullscreen">Plein écran<span class="sw ${S.settings.fullscreen ? 'on' : ''}"></span></button>`,
-      `<button class="setrow f" data-k="s:sounds" data-act="sounds">Sons de l'interface<span class="sw ${S.settings.sounds ? 'on' : ''}"></span></button>`,
-      `<button class="setrow f" data-k="s:keys" data-act="keys">Afficher les raccourcis<span class="sw ${S.showKeys !== false ? 'on' : ''}"></span></button>`,
-      `<button class="setrow f" data-k="s:auto" data-act="autoupdate">Mises à jour automatiques<span class="sw ${S.settings.auto_update ? 'on' : ''}"></span></button>`,
+    const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`;
+    const display = [
+      `<button class="setrow f" data-k="s:fs" data-autofocus data-act="fullscreen">Plein écran${sw(S.settings.fullscreen)}</button>`,
+      `<button class="setrow f" data-k="s:sounds" data-act="sounds">Sons de l'interface${sw(S.settings.sounds)}</button>`,
+      `<button class="setrow f" data-k="s:keys" data-act="keys">Afficher les raccourcis${sw(S.showKeys !== false)}</button>`,
+    ];
+    const updates = [
+      `<button class="setrow f" data-k="s:auto" data-act="autoupdate">Mises à jour automatiques${sw(S.settings.auto_update)}</button>`,
       `<button class="setrow f" data-k="s:upd" data-act="update-check">Rechercher des mises à jour<span class="d">${esc(updateStatus())}</span></button>`,
     ];
-    if (u.ready) rows.push(`<button class="setrow f" data-k="s:apply" data-act="update-apply">Redémarrer et installer la version ${esc(u.latest)}</button>`);
-    else if (u.available && !u.can_self_update) rows.push(`<button class="setrow f" data-k="s:dl" data-act="update-open">Télécharger la version ${esc(u.latest)}</button>`);
-    rows.push(
+    if (u.ready) updates.push(`<button class="setrow f" data-k="s:apply" data-act="update-apply">Redémarrer et installer la version ${esc(u.latest)}</button>`);
+    else if (u.available && !u.can_self_update) updates.push(`<button class="setrow f" data-k="s:dl" data-act="update-open">Télécharger la version ${esc(u.latest)}</button>`);
+    const lib = [
       `<button class="setrow f" data-k="s:scan" data-act="scan">Réanalyser la bibliothèque<span class="d">${S.scanning ? 'En cours…' : ''}</span></button>`,
-      `<div class="setrow" style="color:var(--mut2)">Steam<span class="d">${S.steam_found ? 'détecté' : 'introuvable'}</span></div>`,
-      `<div class="setrow" style="color:var(--mut2)">Epic Games<span class="d">${S.epic_found ? 'détecté' : 'introuvable'}</span></div>`,
-      `<div class="setrow" style="color:var(--mut2)">Ubisoft Connect<span class="d">${S.ubisoft_found ? 'détecté' : 'introuvable'}</span></div>`,
-      `<div class="setrow" style="color:var(--mut2)">GOG Galaxy<span class="d">${S.gog_found ? 'détecté' : 'introuvable'}</span></div>`,
-      `<div class="setrow" style="color:var(--mut2)">EA app<span class="d">${S.ea_found ? 'détecté' : 'introuvable'}</span></div>`,
-      `<button class="setrow f" data-k="s:quit" data-act="quit">Quitter Orbit</button>`,
-    );
-    return `<div class="settings" data-scroll="settings"><h1>Réglages</h1>${rows.join('')}${S.showKeys !== false ? shortcutsHTML() : ''}
-      <p class="about">Orbit ${esc(u.current)} · informations des jeux : magasin Steam et Wikipédia, sans compte ni clé.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers de Steam et d'Epic.</p></div>`;
+      `<div class="setrow info">Steam<span class="d ${S.steam_found ? 'ok' : ''}">${S.steam_found ? 'détecté' : 'introuvable'}</span></div>`,
+      `<div class="setrow info">Epic Games<span class="d ${S.epic_found ? 'ok' : ''}">${S.epic_found ? 'détecté' : 'introuvable'}</span></div>`,
+      `<div class="setrow info">Ubisoft Connect<span class="d ${S.ubisoft_found ? 'ok' : ''}">${S.ubisoft_found ? 'détecté' : 'introuvable'}</span></div>`,
+      `<div class="setrow info">GOG Galaxy<span class="d ${S.gog_found ? 'ok' : ''}">${S.gog_found ? 'détecté' : 'introuvable'}</span></div>`,
+      `<div class="setrow info">EA app<span class="d ${S.ea_found ? 'ok' : ''}">${S.ea_found ? 'détecté' : 'introuvable'}</span></div>`,
+    ];
+    const grp = (t, l) => `<div class="sgrp"><h2>${t}</h2>${l.join('')}</div>`;
+    const right = (S.showKeys !== false ? shortcutsHTML() : '')
+      + `<p class="about">Orbit ${esc(u.current)} · informations des jeux : magasin Steam et Wikipédia, sans compte ni clé.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers et le registre de tes lanceurs.</p>`;
+    return `<div class="settings" data-scroll="settings"><h1>Réglages</h1>
+      <div class="scols"><div class="scol">${grp('Affichage', display)}${grp('Mises à jour', updates)}${grp('Bibliothèque', lib)}<div class="sgrp"><button class="setrow f quit" data-k="s:quit" data-act="quit">Quitter Orbit</button></div></div>
+      <div class="scol right">${right}</div></div></div>`;
   }
 
   // -- fenêtres
@@ -375,7 +398,7 @@
   }
 
   function scale() {
-    const z = window.innerHeight / 900;
+    const z = window.innerHeight / 980;
     document.documentElement.style.zoom = z;
     $('#app').style.width = window.innerWidth / z + 'px';
   }

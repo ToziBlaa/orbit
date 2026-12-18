@@ -101,6 +101,9 @@
   function focusEl(el) {
     el.focus({ preventScroll: true });
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // Sur l'accueil, la première rangée ramène tout en haut (on revoit le héros, comme au démarrage)
+    const home = el.closest('.home');
+    if (home && el.closest('.row') === home.querySelector('.row')) home.scrollTo({ top: 0 });
   }
   Input.focusEl = focusEl;
 

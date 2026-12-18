@@ -277,7 +277,7 @@ pub fn ea_games(roots: &[std::path::PathBuf], resolve: &dyn Fn(&str) -> Option<S
                 let full = match raw.strip_prefix('[').and_then(|r| r.split_once(']')) {
                     Some((reg, tail)) => {
                         let base = resolve(reg).unwrap_or_else(|| dir.to_string_lossy().into_owned());
-                        std::path::Path::new(&base).join(tail.trim_start_matches(['/', '\\'])).to_string_lossy().into_owned()
+                        std::path::Path::new(&base).join(tail.trim_start_matches(['/', '\\']).replace(['/', '\\'], std::path::MAIN_SEPARATOR_STR)).to_string_lossy().into_owned()
                     }
                     None => raw.to_string(),
                 };
@@ -393,7 +393,7 @@ mod tests {
         std::fs::write(game.join("__Installer").join("installerdata.xml"), &xml).unwrap();
         // Un dossier sans manifeste est ignoré
         std::fs::create_dir_all(base.join("Autre")).unwrap();
-        let install_dir = format!("{}\\", game.to_string_lossy());
+        let install_dir = format!("{}{}", game.to_string_lossy(), std::path::MAIN_SEPARATOR);
         let seen = std::cell::RefCell::new(Vec::new());
         let resolve = |reg: &str| {
             seen.borrow_mut().push(reg.to_string());
