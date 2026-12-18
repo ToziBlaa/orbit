@@ -394,3 +394,8 @@ body:not(.padmode) .home { margin-bottom: -28px; padding-bottom: 60px; }
 .files { flex: 0 1 auto; }
 /* réglages : de la marge pour que le cadre de sélection ne soit pas coupé par la zone défilante */
 .settings { margin: 0 -16px; padding: 20px 16px 8px; }
+
+/* Pas de sélection de texte : c'est un launcher, pas une page web (sauf dans les champs de saisie) */
+body, #app { -webkit-user-select: none; user-select: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }
+img, svg { -webkit-user-drag: none; user-drag: none; }

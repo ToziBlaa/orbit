@@ -645,7 +645,13 @@
   });
   document.addEventListener('wheel', (e) => {
     const row = e.target.closest && e.target.closest('.carousel');
-    if (row && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); row.scrollLeft += e.deltaY; }
+    if (!row || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    // Quand l'accueil déborde (plusieurs rangées), la molette le fait défiler ; la rangée se fait avec Maj + molette
+    // ou le pavé tactile. Sinon (une seule rangée), la molette fait défiler la rangée.
+    const home = row.closest('.home');
+    if (home && home.scrollHeight > home.clientHeight + 1) return;
+    e.preventDefault();
+    row.scrollLeft += e.deltaY;
   }, { passive: false });
   // Bouton « précédent » de la souris, et pas de menu contextuel du navigateur
   document.addEventListener('mouseup', (e) => { if (e.button === 3) { e.preventDefault(); back(); } });
