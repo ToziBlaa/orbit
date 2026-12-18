@@ -15,6 +15,8 @@
     modal: null,
   };
   const SOURCES = [['all', 'Tous les jeux'], ['steam', 'Steam'], ['epic', 'Epic Games'], ['ubisoft', 'Ubisoft Connect'], ['gog', 'GOG Galaxy'], ['ea', 'EA app'], ['custom', 'Personnalisés']];
+  const PROV_FULL = { steam: 'magasin Steam', gog: 'catalogue GOG', wikipedia: 'Wikipédia' };
+  const PROV_SHORT = { steam: 'Steam', gog: 'GOG', wikipedia: 'Wikipédia' };
   const SRC_NAME = { steam: 'Steam', epic: 'Epic Games', ubisoft: 'Ubisoft Connect', gog: 'GOG Galaxy', ea: 'EA app', custom: 'Perso' };
   const LAUNCHER = { steam: 'Steam', epic: 'Epic Games Launcher', ubisoft: 'Ubisoft Connect', ea: 'EA app' };
 
@@ -218,7 +220,7 @@
     const pic = g.meta.art.hero
       ? `<div class="pic" style="background:${f.bg}"><img src="${artUrl(g, 'hero.jpg')}" alt="" onerror="this.remove()"></div>`
       : `<div class="pic" style="background:${f.bg}"></div>`;
-    const note = g.meta.provider === 'none' ? 'Aucune correspondance trouvée. Utilise « Redétecter » dans la fiche.' : g.meta.provider ? `Informations : ${g.meta.provider === 'steam' ? 'magasin Steam' : g.meta.provider === 'wikipedia' ? 'Wikipédia' : g.meta.provider}${g.meta.confidence && g.meta.confidence < 1 ? ` · confiance ${Math.round(g.meta.confidence * 100)} %` : ''}` : S.enriching ? 'Récupération des informations…' : 'Informations à compléter.';
+    const note = g.meta.provider === 'none' ? 'Aucune correspondance trouvée. Utilise « Redétecter » dans la fiche.' : g.meta.provider ? `Informations : ${PROV_FULL[g.meta.provider] || g.meta.provider}${g.meta.confidence && g.meta.confidence < 1 ? ` · confiance ${Math.round(g.meta.confidence * 100)} %` : ''}` : S.enriching ? 'Récupération des informations…' : 'Informations à compléter.';
     return `${pic}<div class="body"><div class="eyebrow">${esc(SRC_NAME[g.source])}</div><h2>${esc(g.title)}</h2>
       <p class="desc">${esc(dec(g.meta.description))}</p>
       <button class="btn primary glyph" tabindex="-1" data-k="panel:play" data-act="play" data-id="${esc(g.id)}">${G('confirm', 28)}Jouer</button>
@@ -262,7 +264,7 @@
         <div class="rowf"><span class="k">Genre</span><span class="v">${esc(genres(g))}</span></div>
         <div class="rowf"><span class="k">Éditeur</span><span class="v">${esc(g.meta.developer || '—')}</span></div>
         <div class="rowf"><span class="k">Année</span><span class="v">${g.meta.year || '—'}</span></div>
-        <div class="rowf"><span class="k">Source</span><span class="v">${g.meta.provider === 'steam' ? 'Magasin Steam' : g.meta.provider === 'wikipedia' ? 'Wikipédia' : 'Aucune'}</span></div>
+        <div class="rowf"><span class="k">Source</span><span class="v">${PROV_FULL[g.meta.provider] ? PROV_FULL[g.meta.provider][0].toUpperCase() + PROV_FULL[g.meta.provider].slice(1) : 'Aucune'}</span></div>
         <div class="btnrow"><button class="btn glyph" tabindex="-1" data-k="d:redetect" data-act="redetect" data-id="${esc(g.id)}">${G('x', 28)}Redétecter</button>
         <button class="btn danger f" data-k="d:remove" data-act="remove" data-id="${esc(g.id)}">Retirer de la bibliothèque</button></div></div></div></div>`;
   }
@@ -274,7 +276,7 @@
     const rows = cands.map((c, i) => {
       const f = flat(c.title);
       return `<button class="cand f ${i === idx ? 'on' : ''}" data-k="cand:${i}" data-act="pick" data-i="${i}"><div class="th"><div class="cover flat" style="background:${f.bg};border-radius:5px"></div></div>
-        <div class="tx"><div class="tt">${esc(c.title)}</div><div class="sb">${esc([c.developer, c.year, c.provider === 'steam' ? 'Steam' : 'Wikipédia'].filter(Boolean).join(' · '))}</div></div>
+        <div class="tx"><div class="tt">${esc(c.title)}</div><div class="sb">${esc([c.developer, c.year, PROV_SHORT[c.provider] || 'Wikipédia'].filter(Boolean).join(' · '))}</div></div>
         <div class="pc">${Math.round(c.score * 100)} %<small>confiance</small></div></button>`;
     });
     rows.push(`<button class="cand f ${idx === -1 ? 'on' : ''}" data-k="cand:none" data-act="pick" data-i="-1" style="min-height:64px"><div class="tx"><div class="tt" style="font-size:16px">Aucune de ces réponses</div><div class="sb">Ajouter sans métadonnées, ou corriger le titre puis chercher à nouveau</div></div></button>`);
@@ -295,7 +297,7 @@
         <div class="lab">Titre recherché</div><input class="inp f" data-autofocus data-k="a:title" id="atitle" type="text" value="${esc(a.title)}" aria-label="Titre recherché">
         <div class="lab">Options de lancement (facultatif)</div><input class="inp f" data-k="a:args" id="aargs" type="text" value="${esc(a.args)}" placeholder="ex. -windowed" aria-label="Options de lancement">
         <div class="btnrow" style="margin-top:20px"><button class="btn glyph" tabindex="-1" data-k="a:search" data-act="research">${G('y', 28)}Chercher à nouveau</button></div></div>
-        <div class="r"><div class="lab">Correspondances trouvées <span style="float:right;text-transform:none;letter-spacing:0">Steam · Wikipédia</span></div><div style="margin-top:10px">${a.busy && !a.cands.length ? '<span class="spin"></span>' : candRows(a.cands, a.idx)}</div></div></div>
+        <div class="r"><div class="lab">Correspondances trouvées <span style="float:right;text-transform:none;letter-spacing:0">Steam · GOG · Wikipédia</span></div><div style="margin-top:10px">${a.busy && !a.cands.length ? '<span class="spin"></span>' : candRows(a.cands, a.idx)}</div></div></div>
       <div class="bar"><span class="grow" style="flex:1;color:var(--mut)">${a.busy ? 'Recherche en cours…' : ''}</span><button class="btn glyph" tabindex="-1" data-k="a:cancel" data-act="cancel-add">${G('back', 28)}Annuler</button>
         <button class="btn primary glyph f" data-k="a:ok" data-act="do-add">${G('confirm', 28)}Ajouter à la bibliothèque</button></div></div>`;
   }
@@ -368,7 +370,7 @@
     ];
     const grp = (t, l) => `<div class="sgrp"><h2>${t}</h2>${l.join('')}</div>`;
     const right = (S.showKeys !== false ? shortcutsHTML() : '')
-      + `<p class="about">Orbit ${esc(u.current)} · informations des jeux : magasin Steam et Wikipédia, sans compte ni clé.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers et le registre de tes lanceurs.</p>`;
+      + `<p class="about">Orbit ${esc(u.current)} · informations des jeux : magasin Steam, catalogue GOG et Wikipédia, sans compte ni clé.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers et le registre de tes lanceurs.</p>`;
     return `<div class="settings" data-scroll="settings"><h1>Réglages</h1>
       <div class="scols"><div class="scol">${grp('Affichage', display)}${grp('Mises à jour', updates)}${grp('Bibliothèque', lib)}<div class="sgrp"><button class="setrow f quit" data-k="s:quit" data-act="quit">Quitter Orbit</button></div></div>
       <div class="scol right">${right}</div></div></div>`;

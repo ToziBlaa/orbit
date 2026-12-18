@@ -46,6 +46,11 @@ pub struct StateView {
     update_checking: bool,
 }
 
+/// Vrai pour un jeu GOG qui n'a pas de jaquette et dont la fiche ne vient pas de GOG.
+fn needs_gog_art(g: &Game) -> bool {
+    g.source == "gog" && g.meta.provider != "gog" && !g.meta.art.cover
+}
+
 fn fnv(s: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in s.to_lowercase().bytes() {
@@ -335,7 +340,7 @@ impl App {
             .unwrap()
             .games
             .iter()
-            .filter(|g| g.installed && g.source != "custom" && (g.meta.provider.is_empty() || (g.meta.provider == "steam" && g.meta.art.v < crate::model::ART_VERSION)))
+            .filter(|g| g.installed && g.source != "custom" && (g.meta.provider.is_empty() || (g.meta.provider == "steam" && g.meta.art.v < crate::model::ART_VERSION) || needs_gog_art(g)))
             .map(|g| g.id.clone())
             .collect();
         if todo.is_empty() || self.enriching.load(Ordering::SeqCst) > 0 {
@@ -346,7 +351,12 @@ impl App {
         std::thread::spawn(move || {
             for id in todo {
                 if let Some(mut g) = app.game(&id) {
-                    if !g.meta.provider.is_empty() {
+                    if needs_gog_art(&g) {
+                        // Jeu GOG sans jaquette (reconnu à tort par titre) : on reprend la fiche officielle de GOG
+                        if let Some(c) = meta::gog_candidate(g.id.strip_prefix("gog:").unwrap_or("")) {
+                            meta::apply(&mut g, &c);
+                        }
+                    } else if !g.meta.provider.is_empty() {
                         // Déjà reconnu : on refait seulement les images (ancienne version de la recherche)
                         meta::refresh_art(&mut g);
                     } else if !meta::enrich(&mut g) {

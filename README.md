@@ -62,7 +62,8 @@ Les launchers de chaque boutique ont leur propre interface, rarement pensée pou
 Orbit n'utilise que des sources sans clé :
 
 1. **Magasin Steam** : recherche par titre, fiche détaillée en français, jaquettes et bannières du serveur d'images de Steam.
-2. **Wikipédia et Wikidata** en repli, pour les jeux absents de Steam (genre, éditeur, date de sortie, image).
+2. **Le catalogue de GOG** (API publique, sans compte) pour les jeux absents de Steam : jaquette verticale, bannière, développeur, année, genres.
+3. **Wikipédia et Wikidata** en dernier repli (genre, éditeur, date de sortie, image).
 
 Pour chaque jeu, plusieurs correspondances sont proposées avec un pourcentage de confiance (distance d'édition et recouvrement de mots). Tu valides ou tu corriges le titre, rien n'est imposé. Pour les jeux Steam et Epic, le titre vient directement de la boutique.
 
@@ -115,7 +116,7 @@ src/
   epic.rs        lecture d'Epic Games Launcher (journal des installations récent, manifestes classiques)
   stores.rs      Ubisoft Connect, GOG Galaxy et app EA (registre et dossiers Windows, en lecture seule)
   updater.rs     mises à jour depuis les Releases GitHub (téléchargement vérifié, installation au lancement)
-  meta.rs        recherche par titre : Steam, Wikipédia, Wikidata, score de confiance
+  meta.rs        recherche par titre : Steam, GOG, Wikipédia, Wikidata, score de confiance
   launch.rs      lancement (steam://, com.epicgames.launcher://, uplay://, exécutable)
   app.rs         bibliothèque, analyse en arrière-plan, sauvegarde atomique
   server.rs      API JSON locale et fichiers de l'interface

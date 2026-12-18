@@ -206,7 +206,107 @@ fn steam_details(appid: u64) -> Option<Candidate> {
         description: data.get("short_description").and_then(|s| s.as_str()).unwrap_or("").to_string(),
         score: 0.0,
         header_image: data.get("header_image").and_then(|s| s.as_str()).unwrap_or("").to_string(),
+        ..Default::default()
     })
+}
+
+// ---------------------------------------------------------------- GOG
+
+/// Retire les balises d'un texte HTML et le coupe proprement à `max` caractères.
+fn plain_text(html: &str, max: usize) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => {
+                in_tag = false;
+                out.push(' ');
+            }
+            c if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    let out = out.replace("&nbsp;", " ").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'");
+    let text = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= max {
+        return text;
+    }
+    let cut: String = text.chars().take(max).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(a, _)| a).trim_end_matches([',', ';', ':', '.']).to_string();
+    format!("{cut}…")
+}
+
+/// Fiche GOG d'après la réponse de l'API publique (`/v2/games/<numéro>`), sans clé ni compte.
+pub fn gog_candidate_from(v: &Value, product_id: &str) -> Option<Candidate> {
+    let embedded = v.get("_embedded")?;
+    let title = embedded.get("product")?.get("title")?.as_str()?.to_string();
+    let link = |k: &str| v.get("_links").and_then(|l| l.get(k)).and_then(|l| l.get("href")).and_then(|h| h.as_str()).unwrap_or("").to_string();
+    let names = |k: &str| -> Vec<String> {
+        embedded.get(k).and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|x| x.get("name")?.as_str()).map(String::from).collect()).unwrap_or_default()
+    };
+    Some(Candidate {
+        provider: "gog".into(),
+        id: product_id.to_string(),
+        title,
+        year: embedded.get("product").and_then(|p| p.get("globalReleaseDate")).and_then(|d| d.as_str()).and_then(year_in),
+        developer: names("developers").first().cloned().unwrap_or_default(),
+        genres: names("tags").into_iter().take(3).collect(),
+        description: plain_text(v.get("description").and_then(|d| d.as_str()).unwrap_or(""), 420),
+        score: 1.0,
+        header_image: link("boxArtImage"),
+        hero_image: {
+            let g = link("galaxyBackgroundImage");
+            if g.is_empty() { link("backgroundImage") } else { g }
+        },
+    })
+}
+
+/// Un résultat du catalogue GOG (recherche par titre), d'après la réponse de l'API publique.
+pub fn gog_search_from(v: &Value, title: &str) -> Vec<Candidate> {
+    let Some(list) = v.get("products").and_then(|p| p.as_array()) else { return Vec::new() };
+    let s = |p: &Value, k: &str| p.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    list.iter()
+        .filter(|p| p.get("productType").and_then(|t| t.as_str()) == Some("game"))
+        .filter_map(|p| {
+            let shown = s(p, "title");
+            let id = s(p, "id");
+            if shown.is_empty() || id.is_empty() {
+                return None;
+            }
+            Some(Candidate {
+                provider: "gog".into(),
+                id,
+                score: similarity(title, &clean_title(&shown)),
+                title: shown,
+                year: year_in(&s(p, "releaseDate")),
+                developer: p.get("developers").and_then(|d| d.as_array()).and_then(|d| d.first()).and_then(|d| d.as_str()).unwrap_or("").to_string(),
+                genres: p.get("genres").and_then(|g| g.as_array()).map(|g| g.iter().filter_map(|x| x.get("name")?.as_str()).map(String::from).take(3).collect()).unwrap_or_default(),
+                description: String::new(),
+                header_image: s(p, "coverVertical"),
+                hero_image: s(p, "galaxyBackgroundImage"),
+            })
+        })
+        .take(5)
+        .collect()
+}
+
+/// Recherche par titre dans le catalogue de GOG (API publique, sans clé ni compte).
+fn gog_search(title: &str) -> Vec<Candidate> {
+    let url = format!(
+        "https://catalog.gog.com/v1/catalog?limit=5&query=like%3A{}&productType=in%3Agame&locale=fr-FR&countryCode=FR&currencyCode=EUR",
+        url_encode(title)
+    );
+    get_json(&url).map(|v| gog_search_from(&v, title)).unwrap_or_default()
+}
+
+/// Fiche GOG d'un jeu dont on connaît le numéro de produit.
+pub fn gog_candidate(product_id: &str) -> Option<Candidate> {
+    if product_id.is_empty() || !product_id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let v = get_json(&format!("https://api.gog.com/v2/games/{product_id}?locale=fr-FR"))?;
+    gog_candidate_from(&v, product_id)
 }
 
 fn steam_search(title: &str) -> Vec<Candidate> {
@@ -317,6 +417,7 @@ fn wiki_search(title: &str) -> Vec<Candidate> {
             genres,
             description: p.get("extract").and_then(|e| e.as_str()).unwrap_or("").to_string(),
             header_image: p.pointer("/thumbnail/source").and_then(|s| s.as_str()).unwrap_or("").to_string(),
+            ..Default::default()
         });
     }
     out
@@ -330,8 +431,12 @@ pub fn search(title: &str) -> Vec<Candidate> {
         return Vec::new();
     }
     let mut all = steam_search(title);
-    let best = all.iter().map(|c| c.score).fold(0.0_f32, f32::max);
-    if best < 0.8 {
+    let best_of = |l: &[Candidate]| l.iter().map(|c| c.score).fold(0.0_f32, f32::max);
+    // Steam d'abord, puis le catalogue GOG, puis Wikipédia, tant qu'aucune correspondance n'est assez sûre
+    if best_of(&all) < 0.8 {
+        all.extend(gog_search(title));
+    }
+    if best_of(&all) < 0.8 {
         all.extend(wiki_search(title));
     }
     all.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
@@ -482,8 +587,40 @@ pub fn steam_candidate(appid: u64) -> Option<Candidate> {
 
 /// Applique un résultat de recherche à un jeu : informations et images.
 pub fn apply(game: &mut Game, c: &Candidate) {
+    // Une fiche GOG trouvée par recherche n'a pas de description : on la complète avec la fiche détaillée
+    let completed;
+    let c = if c.provider == "gog" && (c.description.is_empty() || c.header_image.is_empty()) {
+        match gog_candidate(&c.id) {
+            Some(full) => {
+                completed = Candidate {
+                    description: if c.description.is_empty() { full.description } else { c.description.clone() },
+                    header_image: if c.header_image.is_empty() { full.header_image } else { c.header_image.clone() },
+                    hero_image: if c.hero_image.is_empty() { full.hero_image } else { c.hero_image.clone() },
+                    ..c.clone()
+                };
+                &completed
+            }
+            None => c,
+        }
+    } else {
+        c
+    };
     let art = match c.provider.as_str() {
         "steam" => c.id.parse::<u64>().map(|id| download_steam_art(&game.id, id, &c.header_image)).unwrap_or_default(),
+        "gog" => {
+            let image = |url: &str| (!url.is_empty()).then(|| get_bytes(url)).flatten().filter(|b| image_size(b).is_some());
+            let cover = image(&c.header_image);
+            let portrait = cover.as_deref().map_or(false, is_portrait);
+            let hero = image(&c.hero_image);
+            let mut art = Art {
+                cover: cover.map_or(false, |b| save_art(&game.id, "cover.jpg", &b)),
+                hero: hero.map_or(false, |b| save_art(&game.id, "hero.jpg", &b)),
+                cover_portrait: portrait,
+                ..Art::default()
+            };
+            art_stamp(&mut art);
+            art
+        }
         _ => {
             let cover = (!c.header_image.is_empty()).then(|| get_bytes(&c.header_image)).flatten().filter(|b| image_size(b).is_some());
             let portrait = cover.as_deref().map_or(false, is_portrait);
@@ -509,7 +646,9 @@ pub fn enrich(game: &mut Game) -> bool {
     if !game.meta.provider.is_empty() {
         return false;
     }
+    let gog_id = game.id.strip_prefix("gog:").map(str::to_string);
     let cand = match &game.launch {
+        _ if gog_id.is_some() => gog_candidate(gog_id.as_deref().unwrap_or("")).or_else(|| search(&game.title).into_iter().find(|c| c.score >= 0.85)),
         Launch::Steam { appid } => steam_candidate(*appid).map(|mut c| {
             c.score = 1.0;
             c
@@ -543,6 +682,56 @@ mod tests {
         let path = |parts: &[&str]| parts.join(std::path::MAIN_SEPARATOR_STR);
         assert_eq!(guess_title(&path(&["D:", "Jeux", "HollowKnight_portable", "game.exe"])), "Hollow Knight");
         assert_eq!(guess_title(&path(&["D:", "Jeux", "Celeste", "Celeste.exe"])), "Celeste");
+    }
+
+    #[test]
+    fn lit_la_fiche_gog() {
+        // Réponse réelle de l'API publique de GOG, abrégée
+        let v: Value = serde_json::from_str(r#"{
+            "description": "Robert Foster est un <b>simple</b> &eacute;tranger.<br>Il doit sauver la ville.&nbsp;Un classique.",
+            "_links": {
+                "boxArtImage": {"href": "https://images.gog-statics.com/box.jpg"},
+                "backgroundImage": {"href": "https://images.gog-statics.com/bg.jpg"},
+                "galaxyBackgroundImage": {"href": "https://images.gog-statics.com/galaxy.jpg"}
+            },
+            "_embedded": {
+                "product": {"title": "Beneath a Steel Sky (1994)", "globalReleaseDate": "1994-04-11T00:00:00+0000"},
+                "developers": [{"name": "Revolution Software"}],
+                "tags": [{"name": "SF"}, {"name": "Aventure"}, {"name": "Point-and-click"}, {"name": "Autre"}]
+            }
+        }"#).unwrap();
+        let c = gog_candidate_from(&v, "1207658695").unwrap();
+        assert_eq!((c.provider.as_str(), c.id.as_str()), ("gog", "1207658695"));
+        assert_eq!(c.year, Some(1994));
+        assert_eq!(c.developer, "Revolution Software");
+        assert_eq!(c.genres, ["SF", "Aventure", "Point-and-click"]);
+        assert_eq!(c.header_image, "https://images.gog-statics.com/box.jpg");
+        assert_eq!(c.hero_image, "https://images.gog-statics.com/galaxy.jpg", "la bannière Galaxy passe avant l'image de fond simple");
+        assert!(!c.description.contains('<') && c.description.contains("simple") && c.description.contains("sauver la ville. Un classique"), "{}", c.description);
+        // Un numéro qui n'est pas un nombre n'interroge jamais le réseau
+        assert!(gog_candidate("../x").is_none() && gog_candidate("").is_none());
+        // Texte long : coupé proprement avec « … »
+        let long = plain_text(&"mot ".repeat(300), 50);
+        assert!(long.ends_with('…') && long.chars().count() <= 51, "{long}");
+    }
+
+    #[test]
+    fn lit_la_recherche_gog() {
+        let v: Value = serde_json::from_str(r#"{"products": [
+            {"id": "1308320804", "productType": "game", "title": "Hollow Knight", "releaseDate": "2017.02.24", "developers": ["Team Cherry"],
+             "genres": [{"name": "Action"}, {"name": "Aventure"}], "coverVertical": "https://images.gog-statics.com/v.jpg", "galaxyBackgroundImage": "https://images.gog-statics.com/g.jpg"},
+            {"id": "1", "productType": "pack", "title": "Hollow Knight: Pack"},
+            {"id": "1207658695", "productType": "game", "title": "Beneath a Steel Sky (1994)", "releaseDate": "1994.04.11"}
+        ]}"#).unwrap();
+        let r = gog_search_from(&v, "Hollow Knight");
+        assert_eq!(r.len(), 2, "les packs sont écartés");
+        assert_eq!((r[0].id.as_str(), r[0].year, r[0].developer.as_str()), ("1308320804", Some(2017), "Team Cherry"));
+        assert!(r[0].score > 0.99, "titre identique : {}", r[0].score);
+        assert_eq!(r[0].genres, ["Action", "Aventure"]);
+        assert_eq!(r[0].header_image, "https://images.gog-statics.com/v.jpg");
+        let r2 = gog_search_from(&v, "Beneath a Steel Sky");
+        assert!(r2.iter().find(|c| c.id == "1207658695").unwrap().score > 0.99, "l'année entre parenthèses ne gêne pas la comparaison");
+        assert!(gog_search_from(&Value::Null, "x").is_empty());
     }
 
     #[test]

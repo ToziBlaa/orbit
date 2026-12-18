@@ -132,4 +132,7 @@ pub struct Candidate {
     /// Images distantes à télécharger en repli si le cache de Steam ne les a pas.
     #[serde(default)]
     pub header_image: String,
+    /// Grande image de fond (bannière), quand la source en donne une.
+    #[serde(default)]
+    pub hero_image: String,
 }
