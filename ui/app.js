@@ -393,11 +393,12 @@
     return null;
   }
   function attachBar(el, elapsed) {
-    const bar = document.createElement('i');
-    bar.className = 'holdhalo';
-    bar.style.animationDelay = `-${elapsed}ms`;
-    (el.classList.contains('card') && el.querySelector('.cover') ? el.querySelector('.cover') : el).appendChild(bar);
-    return bar;
+    const cover = el.classList.contains('card') ? el.querySelector('.cover') : null;
+    const fx = document.createElement('i');
+    fx.className = 'holdfx ' + (cover ? 'oncard' : 'onbtn');
+    fx.innerHTML = `<svg class="holdring" viewBox="0 0 64 64"><circle class="trk" cx="32" cy="32" r="28"/><circle class="arc" cx="32" cy="32" r="28" pathLength="100" style="animation-delay:-${elapsed}ms"/></svg>`;
+    (cover || el).appendChild(fx);
+    return fx;
   }
   function startHold(el, id) {
     if (hold) return;

@@ -29,15 +29,23 @@ h1, h2, h3, p { margin: 0; }
 .f:focus { outline: 3px solid #fff; outline-offset: 4px; }
 .f:focus:not(:focus-visible) { outline: 3px solid #fff; outline-offset: 4px; }
 .f { transition: background .12s, transform .12s; }
-/* Halo qui part du centre quand on maintient pour lancer un jeu */
+/* Maintenir pour lancer : une roue qui se remplit pendant 1 seconde (voile léger derrière sur les jaquettes) */
 .btn { position: relative; overflow: hidden; }
-.holdhalo { position: absolute; left: 50%; top: 50%; width: 200%; aspect-ratio: 1; border-radius: 50%; pointer-events: none; z-index: 5;
-  background: radial-gradient(circle, rgba(255, 255, 255, .42) 0, rgba(255, 255, 255, .55) 50%, rgba(255, 255, 255, .95) 59%, rgba(255, 255, 255, 0) 66%);
-  transform: translate(-50%, -50%) scale(0); animation: holdgrow 1s linear forwards; }
-.btn.primary .holdhalo { background: radial-gradient(circle, rgba(15, 16, 18, .42) 0, rgba(15, 16, 18, .55) 50%, rgba(15, 16, 18, .95) 59%, rgba(15, 16, 18, 0) 66%); }
-@keyframes holdgrow { from { transform: translate(-50%, -50%) scale(0); } to { transform: translate(-50%, -50%) scale(1); } }
+.holdfx { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; border-radius: inherit; }
+.holdfx.oncard { background: rgba(8, 10, 14, .42); animation: fadein .28s ease backwards; }
+.holdring { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; filter: drop-shadow(0 0 6px rgba(0, 0, 0, .35)); }
+.holdfx.onbtn { background: inherit; animation: fadein .15s ease backwards; }
+.btn.primary .holdfx.onbtn { background: #f3f3f1; }
+.holdfx.onbtn .holdring { width: 34px; height: 34px; margin: -17px 0 0 -17px; filter: none; }
+.holdring circle { fill: none; stroke-width: 3.2; }
+.holdfx.onbtn .holdring circle { stroke-width: 5; }
+.holdring .trk { stroke: rgba(255, 255, 255, .28); }
+.holdring .arc { stroke: #fff; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; transform: rotate(-90deg); transform-origin: 50% 50%; animation: holdring 1s linear forwards; }
+.btn.primary .holdring .trk { stroke: rgba(15, 16, 18, .2); }
+.btn.primary .holdring .arc { stroke: #0f1012; }
+@keyframes holdring { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
 .card .cover { transition: transform .2s; }
-.card.holding .cover { transform: scale(.96); }
+.card.holding .cover { transform: scale(.97); }
 
 /* ---------- barre du haut ---------- */
 .top { flex: none; height: 80px; padding: 24px 64px 0; display: flex; align-items: center; }
