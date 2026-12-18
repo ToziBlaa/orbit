@@ -1,4 +1,5 @@
-// Sons de l'interface, fabriqués à la volée (aucun fichier audio).
+// Sons de l'interface. S'il y a des enregistrements dans ui/sounds/ (navigation, default_activation, into_game_detail,
+// launch_game), on les joue ; sinon, ou en attendant leur chargement, on retombe sur des sons fabriqués à la volée.
 // Principes : des notes FIXES (jamais de glissando, c'est ce qui sonne « dessin animé »), des timbres de cloche
 // doux, des attaques rondes, un peu d'écho de salle et un filtre qui coupe les aigus durs. Tout reste très discret.
 (function () {
@@ -38,6 +39,7 @@
       if (!AC) return null;
       ctx = new AC();
       bus = chain(ctx);
+      loadSamples(ctx);
     }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
@@ -76,7 +78,45 @@
     src.start(t); src.stop(t + 0.06);
   }
 
-  // ---------------------------------------------------------------- les sons
+  // ---------------------------------------------------------------- enregistrements (facultatifs)
+  const FILES = ['navigation', 'default_activation', 'into_game_detail', 'launch_game'];
+  const buffers = {};
+  let loading = false;
+  let sbus = null;
+  function loadSamples(c) {
+    if (loading) return;
+    loading = true;
+    FILES.forEach((f) => {
+      fetch('/sounds/' + f + '.wav')
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((b) => (b ? c.decodeAudioData(b) : null))
+        .then((buf) => { if (buf) buffers[f] = buf; })
+        .catch(() => {});
+    });
+  }
+  const samplesReady = () => FILES.every((f) => buffers[f]);
+  // rôle -> [fichier, vitesse de lecture, volume, délai en secondes]. Les fichiers sont déjà au même niveau.
+  const SAMPLED = {
+    move: [['navigation', 1, 0.6, 0]],
+    hover: [['navigation', 1.25, 0.3, 0]],
+    tab: [['navigation', 0.75, 0.8, 0]],
+    confirm: [['default_activation', 1, 0.7, 0]],
+    open: [['into_game_detail', 1, 0.9, 0]],
+    back: [['into_game_detail', 0.8, 0.8, 0]],
+    on: [['default_activation', 1.12, 0.7, 0]],
+    off: [['default_activation', 0.89, 0.7, 0]],
+    denied: [['default_activation', 0.6, 0.8, 0], ['default_activation', 0.6, 0.8, 0.11]],
+    launch: [['launch_game', 1, 0.8, 0]],
+  };
+  function playSampled(c, out, name, t) {
+    SAMPLED[name].forEach(([f, rate, vol, delay]) => {
+      const s = c.createBufferSource(); s.buffer = buffers[f]; s.playbackRate.value = rate;
+      const g = c.createGain(); g.gain.value = vol;
+      s.connect(g); g.connect(out); s.start(t + delay);
+    });
+  }
+
+  // ---------------------------------------------------------------- les sons de secours (fabriqués)
   const SOUNDS = {
     // déplacement : un tic rond, presque imperceptible
     move: (c, o, t) => { tick(c, o, t, 2400, 0.05, 0.03); note(c, o, t, 1175, { dur: 0.07, vol: 0.022, partials: [[1, 1], [2, 0.08]] }); },
@@ -85,6 +125,7 @@
     tab: (c, o, t) => { note(c, o, t, 587, { dur: 0.13, vol: 0.04 }); note(c, o, t + 0.06, 740, { dur: 0.18, vol: 0.038 }); },
     // valider : deux notes de cloche (quinte), la seconde plus longue
     confirm: (c, o, t) => { note(c, o, t, 659, { dur: 0.16, vol: 0.05 }); note(c, o, t + 0.075, 988, { dur: 0.34, vol: 0.05 }); },
+    open: (c, o, t) => { note(c, o, t, 659, { dur: 0.16, vol: 0.05 }); note(c, o, t + 0.075, 988, { dur: 0.34, vol: 0.05 }); },
     // retour : deux notes qui descendent doucement
     back: (c, o, t) => { note(c, o, t, 659, { dur: 0.12, vol: 0.04 }); note(c, o, t + 0.06, 494, { dur: 0.22, vol: 0.036 }); },
     on: (c, o, t) => { note(c, o, t, 659, { dur: 0.12, vol: 0.04 }); note(c, o, t + 0.07, 880, { dur: 0.26, vol: 0.04 }); },
@@ -106,7 +147,12 @@
     lastAt[name] = now;
     try {
       const c = ensure();
-      if (c) SOUNDS[name](c, bus, c.currentTime + 0.005);
+      if (!c) return;
+      if (samplesReady() && SAMPLED[name]) {
+        if (!sbus) { sbus = c.createGain(); sbus.connect(c.destination); }
+        playSampled(c, sbus, name, c.currentTime + 0.005);
+      }
+      else SOUNDS[name](c, bus, c.currentTime + 0.005);
     } catch (e) { /* le son n'est jamais indispensable */ }
   };
 
@@ -129,7 +175,7 @@
   Sound.holdStart = function (ms) {
     if (!Sound.enabled) return;
     const c = ensure();
-    if (!c || holdH) return;
+    if (!c || holdH || samplesReady()) return; // avec les enregistrements : pas de son pendant le maintien, la roue suffit
     holdH = hold(c, bus, c.currentTime + 0.005, ms);
   };
   Sound.holdStop = function () {
@@ -139,5 +185,5 @@
   };
 
   // Pour fabriquer un aperçu hors ligne (tests) : mêmes sons, même chaîne
-  Sound._lab = { chain, SOUNDS, hold };
+  Sound._lab = { chain, SOUNDS, hold, SAMPLED, buffers, playSampled, samplesReady };
 })();

@@ -428,7 +428,7 @@
   }
   function openDetail(id) {
     if (!byId(id)) return;
-    Sound.play('confirm');
+    Sound.play('open');
     S.prev = S.screen === 'detail' ? S.prev : S.screen;
     S.detail = id;
     S.screen = 'detail';

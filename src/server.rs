@@ -80,6 +80,7 @@ fn content_type(path: &str) -> &'static str {
         "jpg" | "jpeg" => "image/jpeg",
         "ico" => "image/x-icon",
         "woff2" => "font/woff2",
+        "wav" => "audio/wav",
         _ => "application/octet-stream",
     }
 }

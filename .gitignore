@@ -6,3 +6,6 @@
 *.exe
 *.pdb
 /docs/data-dev
+
+# Sons enregistrés : pas de droits clairs, uniquement en local (Orbit retombe sur des sons de secours sans eux)
+/ui/sounds
