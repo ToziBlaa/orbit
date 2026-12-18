@@ -88,6 +88,8 @@ pub fn scan() -> Vec<StoreGame> {
         }
         out.extend(ea_games(&ea_roots(), &registry_value));
     }
+    out.extend(crate::heroic::scan());
+    out.extend(crate::lutris::scan());
     out.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
     out
 }

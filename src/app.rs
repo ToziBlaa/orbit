@@ -1,7 +1,7 @@
 //! État du launcher : bibliothèque, réglages, analyse des jeux installés.
 
 use crate::model::*;
-use crate::{epic, launch, meta, paths, steam, stores, updater};
+use crate::{epic, heroic, launch, lutris, meta, paths, steam, stores, updater};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
@@ -42,6 +42,8 @@ pub struct StateView {
     ubisoft_found: bool,
     gog_found: bool,
     ea_found: bool,
+    heroic_found: bool,
+    lutris_found: bool,
     update: updater::UpdateInfo,
     update_checking: bool,
 }
@@ -219,6 +221,8 @@ impl App {
             ubisoft_found: stores::ubisoft_installed(),
             gog_found: stores::gog_installed(),
             ea_found: stores::ea_installed(),
+            heroic_found: heroic::installed(),
+            lutris_found: lutris::installed(),
         }
     }
 

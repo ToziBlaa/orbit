@@ -50,6 +50,7 @@ fn main() {
             let others = stores::scan();
             let yn = |b: bool| if b { "installé" } else { "absent" };
             println!("Ubisoft Connect : {} · GOG Galaxy : {} · app EA : {}", yn(stores::ubisoft_installed()), yn(stores::gog_installed()), yn(stores::ea_installed()));
+            println!("Heroic : {} · Lutris : {}", yn(orbit::heroic::installed()), yn(orbit::lutris::installed()));
             for g in others {
                 println!("  [{}] {}  ({})", g.source, g.title, g.install_dir);
             }

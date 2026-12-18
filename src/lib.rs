@@ -4,7 +4,9 @@
 pub mod app;
 pub mod battery;
 pub mod epic;
+pub mod heroic;
 pub mod launch;
+pub mod lutris;
 pub mod meta;
 pub mod model;
 pub mod paths;

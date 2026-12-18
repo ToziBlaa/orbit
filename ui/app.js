@@ -14,11 +14,13 @@
     add: { step: 'browse', path: '', parent: null, entries: [], loading: false, file: '', title: '', args: '', cands: [], idx: -1, busy: false },
     modal: null,
   };
-  const SOURCES = [['all', 'Tous les jeux'], ['steam', 'Steam'], ['epic', 'Epic Games'], ['ubisoft', 'Ubisoft Connect'], ['gog', 'GOG Galaxy'], ['ea', 'EA app'], ['custom', 'Personnalisés']];
+  const SOURCES = [['all', 'Tous les jeux'], ['steam', 'Steam'], ['epic', 'Epic Games'], ['ubisoft', 'Ubisoft Connect'], ['gog', 'GOG Galaxy'], ['ea', 'EA app'], ['heroic', 'Heroic'], ['lutris', 'Lutris'], ['custom', 'Personnalisés']];
+  // Ces deux sources n'apparaissent dans la liste que si elles contiennent des jeux
+  const shownSources = () => SOURCES.filter(([k]) => !['heroic', 'lutris'].includes(k) || S.filter === k || S.games.some((g) => g.source === k));
   const PROV_FULL = { steam: 'magasin Steam', gog: 'catalogue GOG', wikipedia: 'Wikipédia' };
   const PROV_SHORT = { steam: 'Steam', gog: 'GOG', wikipedia: 'Wikipédia' };
-  const SRC_NAME = { steam: 'Steam', epic: 'Epic Games', ubisoft: 'Ubisoft Connect', gog: 'GOG Galaxy', ea: 'EA app', custom: 'Perso' };
-  const LAUNCHER = { steam: 'Steam', epic: 'Epic Games Launcher', ubisoft: 'Ubisoft Connect', ea: 'EA app' };
+  const SRC_NAME = { steam: 'Steam', epic: 'Epic Games', ubisoft: 'Ubisoft Connect', gog: 'GOG Galaxy', ea: 'EA app', heroic: 'Heroic', lutris: 'Lutris', custom: 'Perso' };
+  const LAUNCHER = { steam: 'Steam', epic: 'Epic Games Launcher', ubisoft: 'Ubisoft Connect', ea: 'EA app', heroic: 'Heroic Games Launcher', lutris: 'Lutris' };
 
   // ---------------------------------------------------------------- utilitaires
 
@@ -174,7 +176,7 @@
   function emptyHTML() {
     const note = S.scanning ? '<span class="spin"></span>' : '';
     return `<div class="empty">${note}<h2>${S.scanning ? 'Analyse de ta bibliothèque…' : 'Aucun jeu pour le moment'}</h2>
-      <p>${S.scanning ? 'Orbit cherche tes jeux Steam, Epic, Ubisoft, GOG et EA.' : S.steam_found ? 'Aucun jeu installé trouvé dans tes lanceurs. Tu peux aussi ajouter un jeu à la main.' : "Steam n'a pas été trouvé sur ce PC. Tu peux ajouter tes jeux à la main."}</p>
+      <p>${S.scanning ? 'Orbit cherche tes jeux Steam, Epic, Ubisoft, GOG, EA, Heroic et Lutris.' : S.steam_found ? 'Aucun jeu installé trouvé dans tes lanceurs. Tu peux aussi ajouter un jeu à la main.' : "Steam n'a pas été trouvé sur ce PC. Tu peux ajouter tes jeux à la main."}</p>
       <div class="btnrow"><button class="btn primary f" data-autofocus data-k="e:add" data-act="go" data-to="add">Ajouter un jeu</button><button class="btn f" data-k="e:scan" data-act="scan">Réanalyser</button></div></div>`;
   }
 
@@ -188,6 +190,8 @@
       <div class="meta">${esc(metaLine(g))}</div></div>${artHTML(g)}`;
   }
   const SRC_ICON = {
+  'heroic': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.4-2.9 8.2-7 10-4.1-1.8-7-5.6-7-10V6z"/><path d="M9 9v6M15 9v6M9 12h6"/></svg>',
+  'lutris': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 8v8h5"/></svg>',
   'ubisoft': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M7.5 13.5c.8 2.6 3 4 5.2 3.6 2.6-.5 4-2.8 3.5-5.2-.5-2.3-2.6-3.6-4.8-3.2-1.8.3-3 1.8-2.9 3.3"/></svg>',
   'ea': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h9M4 12h7M4 16h9M16 8l-2 8M16 10l4 6"/></svg>',
   'gog': '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="6" width="17" height="12" rx="4"/><path d="M8 12h3M9.5 10.5v3M15 10.8v2.4M17.5 10.8v2.4"/></svg>',"all": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\"><rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.6\"/><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.6\"/><rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.6\"/><rect x=\"13.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.6\"/></svg>", "steam": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"15.2\" cy=\"9.6\" r=\"2.6\"/><path d=\"M3.4 10.8l5.6 2.3M9 13.1a2.2 2.2 0 1 0 1.3 2.9\"/></svg>", "epic": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M5 3.5h14v11.2c0 2.6-2.2 4.4-7 6-4.8-1.6-7-3.4-7-6z\"/><path d=\"M9.5 8.5h5M9.5 12h4M9.5 15.5h5M9.5 8.5v7\"/></svg>", "custom": "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3.5\" y=\"3.5\" width=\"17\" height=\"17\" rx=\"3\"/><path d=\"M12 8v8M8 12h8\"/></svg>"};
@@ -235,7 +239,7 @@
     const counts = (k) => (k === 'all' ? S.games.length : S.games.filter((g) => g.source === k).length);
     const title = S.filter === 'all' ? 'Bibliothèque' : SOURCES.find((s) => s[0] === S.filter)[1];
     return `<div class="lib"><aside class="side"><div class="lbl">${G('lt')}Sources${G('rt')}</div>
-      ${SOURCES.map(([k, l]) => `<button class="src f ${S.filter === k ? 'on' : ''}" data-k="src:${k}" data-act="filter" data-v="${k}">${SRC_ICON[k]}<span>${l}</span><small>${counts(k)}</small></button>`).join('')}
+      ${shownSources().map(([k, l]) => `<button class="src f ${S.filter === k ? 'on' : ''}" data-k="src:${k}" data-act="filter" data-v="${k}">${SRC_ICON[k]}<span>${l}</span><small>${counts(k)}</small></button>`).join('')}
       <div class="grow"></div><button class="btn f" data-k="side:add" data-act="go" data-to="add" style="width:100%;min-width:0;height:48px;font-size:16px;padding:0 16px">+&nbsp; Ajouter un jeu</button></aside>
       <section class="gridwrap"><div class="ghead"><h1>${esc(title)}</h1><span class="n">${list.length} jeux</span>
         <input class="search f" data-k="search" id="search" type="text" placeholder="Rechercher…" value="${esc(S.query)}" aria-label="Rechercher">
@@ -367,6 +371,8 @@
       `<div class="setrow info">Ubisoft Connect<span class="d ${S.ubisoft_found ? 'ok' : ''}">${S.ubisoft_found ? 'détecté' : 'introuvable'}</span></div>`,
       `<div class="setrow info">GOG Galaxy<span class="d ${S.gog_found ? 'ok' : ''}">${S.gog_found ? 'détecté' : 'introuvable'}</span></div>`,
       `<div class="setrow info">EA app<span class="d ${S.ea_found ? 'ok' : ''}">${S.ea_found ? 'détecté' : 'introuvable'}</span></div>`,
+      ...(S.heroic_found ? ['<div class="setrow info">Heroic<span class="d ok">détecté</span></div>'] : []),
+      ...(S.lutris_found ? ['<div class="setrow info">Lutris<span class="d ok">détecté</span></div>'] : []),
     ];
     const grp = (t, l) => `<div class="sgrp"><h2>${t}</h2>${l.join('')}</div>`;
     const right = (S.showKeys !== false ? shortcutsHTML() : '')
@@ -437,7 +443,7 @@
     const st = await api('/api/state');
     if (!st) return;
     Sound.enabled = st.settings.sounds !== false;
-    Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, update: st.update, update_checking: st.update_checking, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found, ubisoft_found: st.ubisoft_found, gog_found: st.gog_found, ea_found: st.ea_found });
+    Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, update: st.update, update_checking: st.update_checking, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found, ubisoft_found: st.ubisoft_found, gog_found: st.gog_found, ea_found: st.ea_found, heroic_found: st.heroic_found, lutris_found: st.lutris_found });
     if (force || before !== signature()) {
       // On ne remplace pas ce que l'utilisateur est en train de taper
       const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
@@ -741,7 +747,7 @@
     }
     if (a === 'lt' || a === 'rt') {
       if (S.screen === 'library') {
-        const ks = SOURCES.map((s) => s[0]);
+        const ks = shownSources().map((s) => s[0]);
         S.filter = ks[(ks.indexOf(S.filter) + (a === 'rt' ? 1 : ks.length - 1)) % ks.length];
         S.sel = null; render({ keep: true });
         return true;

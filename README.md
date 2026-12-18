@@ -5,7 +5,7 @@
 # Orbit
 
 **Un launcher de jeux sobre, pilotable à la manette, au clavier ou à la souris.**
-Steam, Epic, Ubisoft Connect, GOG Galaxy, l'app EA et tes jeux perso au même endroit, avec leurs infos retrouvées automatiquement à partir du titre. Aucun compte, aucune clé d'API.
+Steam, Epic, Ubisoft Connect, GOG Galaxy, l'app EA, Heroic, Lutris et tes jeux perso au même endroit, avec leurs infos retrouvées automatiquement à partir du titre. Aucun compte, aucune clé d'API.
 
 ![Licence MIT](https://img.shields.io/badge/licence-MIT-white?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2021-white?style=flat-square&logo=rust&logoColor=black)
@@ -22,7 +22,7 @@ Steam, Epic, Ubisoft Connect, GOG Galaxy, l'app EA et tes jeux perso au même en
 
 Les launchers de chaque boutique ont leur propre interface, rarement pensée pour un canapé. Orbit les réunit dans une seule bibliothèque sobre, lisible de loin et utilisable sans clavier ni souris.
 
-- **Toute ta bibliothèque au même endroit** : jeux installés de Steam, Epic, Ubisoft Connect, GOG Galaxy et de l'app EA, et n'importe quel programme que tu ajoutes à la main (`.exe`, AppImage, `.app`, script).
+- **Toute ta bibliothèque au même endroit** : jeux installés de Steam, Epic, Ubisoft Connect, GOG Galaxy, de l'app EA, de Heroic et de Lutris, et n'importe quel programme que tu ajoutes à la main (`.exe`, AppImage, `.app`, script).
 - **Manette, clavier ou souris** : navigation à la croix directionnelle ou au stick, raccourcis sur les boutons. Orbit s'ouvre dans une fenêtre ; un bouton (ou F11) passe en plein écran.
 - **Pas de lancement par erreur** : pour lancer un jeu, on maintient la validation une seconde, avec un halo qui part du centre de la jaquette.
 - **Mises à jour intégrées** : Orbit cherche les nouvelles versions et les installe au lancement suivant (désactivable).
@@ -116,6 +116,8 @@ src/
   epic.rs        lecture d'Epic Games Launcher (journal des installations récent, manifestes classiques)
   stores.rs      Ubisoft Connect, GOG Galaxy et app EA (registre et dossiers Windows, en lecture seule)
   updater.rs     mises à jour depuis les Releases GitHub (téléchargement vérifié, installation au lancement)
+  heroic.rs      Heroic Games Launcher : jeux Epic, GOG, Amazon et ajoutés à la main (JSON), lancement par lien heroic://
+  lutris.rs      Lutris (Linux) : base SQLite lue en lecture seule, lancement par lien lutris:
   meta.rs        recherche par titre : Steam, GOG, Wikipédia, Wikidata, score de confiance
   launch.rs      lancement (steam://, com.epicgames.launcher://, uplay://, exécutable)
   app.rs         bibliothèque, analyse en arrière-plan, sauvegarde atomique
@@ -133,7 +135,7 @@ Tester l'interface sans la fenêtre, dans un navigateur :
 
 ```powershell
 .\serve-dev.bat          # http://127.0.0.1:7878, l'interface est relue depuis ui/
-orbit-cli scan           # liste les jeux Steam, Epic, Ubisoft, GOG et EA trouvés
+orbit-cli scan           # liste les jeux Steam, Epic, Ubisoft, GOG, EA, Heroic et Lutris trouvés
 orbit-cli search "hollow knight"
 ```
 
@@ -148,14 +150,15 @@ cargo test --release
 | | État |
 | --- | --- |
 | Windows 11 | Utilisé au quotidien : Steam, Epic (Among Us), Ubisoft Connect (Brawlhalla), GOG (Beneath a Steel Sky) et l'app EA (Les Sims 4) testés avec de vrais jeux, manette PS5 en USB, souris, clavier. |
-| Ubuntu 24.04, Debian 13, Arch | Compilation, tests et test de fumée dans de vraies installations ; fenêtre vue sous Ubuntu avec de vrais jeux Steam. Pas de manette testée sous Linux. |
+| Ubuntu 24.04, Debian, Arch | Compilation, tests et test de fumée dans de vraies installations ; fenêtre vue sous Ubuntu avec de vrais jeux Steam ; lecture d'une vraie base Lutris sous Ubuntu. Pas de manette testée sous Linux. |
 | macOS | Compilé et testé par l'intégration continue uniquement, jamais lancé sur un Mac. |
 | Manettes Xbox, Switch, Steam Controller | Détection écrite d'après les identifiants des manettes, pas encore essayée avec le vrai matériel. |
 
 ## Limites connues
 
 - **Pas de clavier à l'écran** : la saisie de texte (recherche, titre, options de lancement) se fait au clavier.
-- **Epic sous Linux** : l'Epic Games Launcher n'existe pas sous Linux, seuls Steam et les jeux ajoutés à la main sont pris en charge. Même chose pour Ubisoft Connect, GOG Galaxy et l'app EA (Windows seulement pour l'instant). L'app EA n'est cherchée que dans les dossiers « EA Games » (Program Files et racine des disques) : un jeu installé ailleurs n'est pas vu.
+- **Epic, Ubisoft, GOG, EA sous Linux** : leurs lanceurs officiels n'existent pas sous Linux. Orbit y lit Steam, **Heroic** (jeux Epic, GOG et Amazon installés par Heroic, jeux ajoutés à la main) et **Lutris**, ainsi que les jeux ajoutés à la main. Les lanceurs officiels d'Ubisoft Connect, de GOG Galaxy et de l'app EA ne sont lus que sous Windows. L'app EA n'est cherchée que dans les dossiers « EA Games » (les jeux installés ailleurs ne sont pas vus).
+- **Heroic et Lutris** : Lutris est testé avec une vraie installation et une vraie base ; Heroic est lu d'après le format décrit dans son code source (jamais essayé avec un compte réel). Les jeux de Heroic et de Lutris se lancent par le lien du lanceur, qui doit donc être installé ; Orbit ne lit que leurs fichiers, sans rien modifier.
 - **Jeux non Steam** : seule une jaquette est récupérée, pas de bannière ni de logo.
 - Les utilitaires Steam (comme Lossless Scaling) apparaissent comme des jeux ; tu peux les retirer depuis leur fiche.
 - L'API du magasin Steam n'est pas documentée officiellement et peut changer.
