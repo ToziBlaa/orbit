@@ -41,6 +41,7 @@ pub struct StateView {
     epic_found: bool,
     ubisoft_found: bool,
     gog_found: bool,
+    ea_found: bool,
     update: updater::UpdateInfo,
     update_checking: bool,
 }
@@ -212,6 +213,7 @@ impl App {
             epic_found: epic::installed(),
             ubisoft_found: stores::ubisoft_installed(),
             gog_found: stores::gog_installed(),
+            ea_found: stores::ea_installed(),
         }
     }
 
@@ -227,7 +229,7 @@ impl App {
         r
     }
 
-    /// Relit Steam, Epic, Ubisoft et GOG, met la bibliothèque à jour (sans rien perdre des réglages).
+    /// Relit Steam, Epic, Ubisoft, GOG et EA, met la bibliothèque à jour (sans rien perdre des réglages).
     pub fn scan(&self) {
         let steam_games = steam::scan();
         let epic_games = epic::scan();

@@ -1,4 +1,4 @@
-//! Autres lanceurs de jeux (Ubisoft Connect, GOG Galaxy) : les jeux installés sont lus dans le registre Windows,
+//! Autres lanceurs de jeux (Ubisoft Connect, GOG Galaxy, app EA) : les jeux installés sont lus dans le registre Windows,
 //! en lecture seule. Sous Linux et macOS ces lanceurs n'existent pas : la liste est vide.
 
 use crate::model::Launch;
@@ -11,7 +11,7 @@ pub struct StoreGame {
     /// Identifiant stable, par exemple « ubisoft:4311 »
     pub id: String,
     pub title: String,
-    /// « ubisoft » ou « gog »
+    /// « ubisoft », « gog » ou « ea »
     pub source: &'static str,
     pub install_dir: String,
     pub launch: Launch,
@@ -60,6 +60,19 @@ pub fn gog_installed() -> bool {
     }
 }
 
+/// Vrai si l'app EA est installée sur cette machine.
+pub fn ea_installed() -> bool {
+    #[cfg(windows)]
+    {
+        RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey("SOFTWARE\\Electronic Arts\\EA Desktop").is_ok()
+            || RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey("SOFTWARE\\WOW6432Node\\Electronic Arts\\EA Desktop").is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 /// Tous les jeux des autres lanceurs, triés par titre.
 pub fn scan() -> Vec<StoreGame> {
     #[allow(unused_mut)]
@@ -73,6 +86,7 @@ pub fn scan() -> Vec<StoreGame> {
         if let Ok(k) = root.open_subkey(GOG_GAMES) {
             out.extend(gog_games(&read_gog(&k)));
         }
+        out.extend(ea_games(&ea_roots(), &registry_value));
     }
     out.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
     out
@@ -114,6 +128,33 @@ pub(crate) fn read_gog(games: &RegKey) -> Vec<GogRaw> {
             })
         })
         .collect()
+}
+
+/// Dossiers où l'app EA installe ses jeux par défaut : « EA Games » dans Program Files et à la racine de chaque disque.
+#[cfg(windows)]
+fn ea_roots() -> Vec<std::path::PathBuf> {
+    let mut roots = Vec::new();
+    for var in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(p) = std::env::var_os(var) {
+            roots.push(std::path::PathBuf::from(p).join("EA Games"));
+        }
+    }
+    for letter in 'C'..='Z' {
+        roots.push(std::path::PathBuf::from(format!("{letter}:\\")).join("EA Games"));
+    }
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
+/// Lit une valeur du registre à partir d'un chemin « HKEY_LOCAL_MACHINE\\…\\Valeur » (vue 64 bits puis 32 bits).
+#[cfg(windows)]
+fn registry_value(path: &str) -> Option<String> {
+    let rest = path.strip_prefix("HKEY_LOCAL_MACHINE\\")?;
+    let (key, name) = rest.rsplit_once('\\')?;
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let wow = key.strip_prefix("SOFTWARE\\").map(|k| format!("SOFTWARE\\WOW6432Node\\{k}"));
+    [Some(key.to_string()), wow].into_iter().flatten().find_map(|k| hklm.open_subkey(k).ok()?.get_value::<String, _>(name).ok())
 }
 
 // ---------------------------------------------------------------- interprétation (testée sur tous les systèmes)
@@ -186,6 +227,76 @@ pub fn gog_games(entries: &[GogRaw]) -> Vec<StoreGame> {
             install_dir: base.to_string(),
             launch: Launch::Exe { path: full, args: g.launch_param.trim().to_string(), workdir },
         });
+    }
+    out
+}
+
+/// Décode le texte d'un fichier d'EA : en UTF-8 s'il l'est, sinon en Windows-1252 (« ™ » y est l'octet 0x99).
+fn decode_ea_text(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(t) => t.trim_start_matches('\u{feff}').to_string(),
+        Err(_) => bytes.iter().map(|&b| match b { 0x99 => '™', 0xAE => '®', 0xA9 => '©', b => b as char }).collect(),
+    }
+}
+
+/// Contenu de la première balise `<nom …>…</nom>` d'un texte, avec un filtre facultatif sur le début de la balise.
+fn first_tag(xml: &str, open: &str, close: &str) -> Option<String> {
+    let start = xml.find(open)?;
+    let after = &xml[start..];
+    let gt = after.find('>')? + 1;
+    let end = after[gt..].find(close)?;
+    Some(after[gt..gt + end].trim().to_string())
+}
+
+fn clean_ea_title(t: &str) -> String {
+    t.replace(['™', '®', '©'], "").split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Jeux de l'app EA : chaque jeu installé laisse un `__Installer/installerdata.xml` dans son dossier, qui donne son titre et
+/// le programme à lancer. Celui-ci est souvent écrit « [clé de registre]chemin relatif » : `resolve` lit la clé,
+/// et à défaut on part du dossier du jeu.
+pub fn ea_games(roots: &[std::path::PathBuf], resolve: &dyn Fn(&str) -> Option<String>) -> Vec<StoreGame> {
+    let mut out = Vec::new();
+    for root in roots {
+        let Ok(rd) = std::fs::read_dir(root) else { continue };
+        for e in rd.flatten() {
+            let dir = e.path();
+            let Ok(bytes) = std::fs::read(dir.join("__Installer").join("installerdata.xml")) else { continue };
+            let xml = decode_ea_text(&bytes);
+            let title = first_tag(&xml, "<gameTitle locale=\"en_US\"", "</gameTitle>").or_else(|| first_tag(&xml, "<gameTitle", "</gameTitle>")).map(|t| clean_ea_title(&t)).unwrap_or_default();
+            if title.is_empty() {
+                continue;
+            }
+            // Le premier programme qui existe parmi les « launcher » du manifeste
+            let mut program: Option<String> = None;
+            let mut rest = xml.as_str();
+            while let Some(i) = rest.find("<filePath>") {
+                rest = &rest[i + "<filePath>".len()..];
+                let Some(end) = rest.find("</filePath>") else { break };
+                let raw = rest[..end].trim();
+                let full = match raw.strip_prefix('[').and_then(|r| r.split_once(']')) {
+                    Some((reg, tail)) => {
+                        let base = resolve(reg).unwrap_or_else(|| dir.to_string_lossy().into_owned());
+                        std::path::Path::new(&base).join(tail.trim_start_matches(['/', '\\'])).to_string_lossy().into_owned()
+                    }
+                    None => raw.to_string(),
+                };
+                if std::path::Path::new(&full).is_file() {
+                    program = Some(full);
+                    break;
+                }
+                rest = &rest[end..];
+            }
+            let Some(program) = program else { continue };
+            let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            out.push(StoreGame {
+                id: format!("ea:{folder}"),
+                title,
+                source: "ea",
+                install_dir: dir.to_string_lossy().into_owned(),
+                launch: Launch::Exe { path: program, args: String::new(), workdir: String::new() },
+            });
+        }
     }
     out
 }
@@ -267,6 +378,39 @@ mod tests {
             Launch::Exe { path, .. } => assert_eq!(std::path::Path::new(path), exe.as_path(), "chemin relatif complété"),
             other => panic!("lancement inattendu : {other:?}"),
         }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn ea_lit_le_manifeste_et_resout_le_registre() {
+        let base = temp("ea");
+        let game = base.join("The Sims 4");
+        std::fs::create_dir_all(game.join("__Installer")).unwrap();
+        std::fs::create_dir_all(game.join("Game").join("Bin")).unwrap();
+        std::fs::write(game.join("Game").join("Bin").join("TS4_x64.exe"), b"x").unwrap();
+        // Manifeste réel : titre avec « ™ » en Windows-1252 (octet 0x99), programme donné par une clé de registre
+        let mut xml: Vec<u8> = b"<DiPManifest><gameTitles><gameTitle locale=\"fr_FR\">Les Sims\x99 4</gameTitle><gameTitle locale=\"en_US\">The Sims\x99 4</gameTitle></gameTitles><runtime><launcher uid=\"1-1\"><filePath>[HKEY_LOCAL_MACHINE\\SOFTWARE\\Maxis\\The Sims 4\\Install Dir]Game\\Bin\\Absent.exe</filePath></launcher><launcher uid=\"1-2\"><filePath>[HKEY_LOCAL_MACHINE\\SOFTWARE\\Maxis\\The Sims 4\\Install Dir]Game\\Bin\\TS4_x64.exe</filePath></launcher></runtime></DiPManifest>".to_vec();
+        std::fs::write(game.join("__Installer").join("installerdata.xml"), &xml).unwrap();
+        // Un dossier sans manifeste est ignoré
+        std::fs::create_dir_all(base.join("Autre")).unwrap();
+        let install_dir = format!("{}\\", game.to_string_lossy());
+        let seen = std::cell::RefCell::new(Vec::new());
+        let resolve = |reg: &str| {
+            seen.borrow_mut().push(reg.to_string());
+            Some(install_dir.clone())
+        };
+        let games = ea_games(&[base.clone(), base.join("absent")], &resolve);
+        assert_eq!(games.len(), 1);
+        assert_eq!((games[0].id.as_str(), games[0].title.as_str(), games[0].source), ("ea:The Sims 4", "The Sims 4", "ea"));
+        assert_eq!(seen.borrow()[0], "HKEY_LOCAL_MACHINE\\SOFTWARE\\Maxis\\The Sims 4\\Install Dir");
+        match &games[0].launch {
+            Launch::Exe { path, .. } => assert!(path.ends_with("TS4_x64.exe") && std::path::Path::new(path).is_file(), "{path}"),
+            other => panic!("lancement inattendu : {other:?}"),
+        }
+        // Sans lecture du registre, on part du dossier du jeu
+        let games = ea_games(&[base.clone()], &|_| None);
+        assert_eq!(games.len(), 1, "repli sur le dossier du jeu");
+        xml.clear();
         let _ = std::fs::remove_dir_all(&base);
     }
 

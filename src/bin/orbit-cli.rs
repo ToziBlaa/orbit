@@ -48,7 +48,8 @@ fn main() {
                 println!("  [epic {}] {}", g.app_name, g.title);
             }
             let others = stores::scan();
-            println!("Ubisoft Connect : {} · GOG Galaxy : {}", if stores::ubisoft_installed() { "installé" } else { "absent" }, if stores::gog_installed() { "installé" } else { "absent" });
+            let yn = |b: bool| if b { "installé" } else { "absent" };
+            println!("Ubisoft Connect : {} · GOG Galaxy : {} · app EA : {}", yn(stores::ubisoft_installed()), yn(stores::gog_installed()), yn(stores::ea_installed()));
             for g in others {
                 println!("  [{}] {}  ({})", g.source, g.title, g.install_dir);
             }
