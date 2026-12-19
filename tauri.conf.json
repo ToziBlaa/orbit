@@ -11,6 +11,6 @@
     "category": "Game",
     "shortDescription": "Launcher de jeux plein écran, 100 % manette",
     "longDescription": "Réunit les jeux Steam, Epic et personnels dans une bibliothèque sobre, utilisable entièrement à la manette, avec les informations des jeux retrouvées par leur titre.",
-    "macOS": { "minimumSystemVersion": "11.0" }
+    "macOS": { "minimumSystemVersion": "11.0", "signingIdentity": "-" }
   }
 }

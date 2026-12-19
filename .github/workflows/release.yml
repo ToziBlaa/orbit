@@ -81,6 +81,16 @@ jobs:
         run: cargo tauri build --target aarch64-apple-darwin --bundles dmg
       - name: Paquet Intel
         run: cargo tauri build --target x86_64-apple-darwin --bundles dmg
+      - name: Signature de l'app (dans le dmg livré)
+        run: |
+          for dmg in target/aarch64-apple-darwin/release/bundle/dmg/*.dmg target/x86_64-apple-darwin/release/bundle/dmg/*.dmg; do
+            echo "== $dmg"
+            mnt=$(mktemp -d)
+            hdiutil attach "$dmg" -mountpoint "$mnt" -nobrowse -quiet
+            codesign --verify --deep --strict --verbose=2 "$mnt/Orbit.app"
+            codesign -dv "$mnt/Orbit.app" 2>&1 | grep -E "Signature|Identifier|Format"
+            hdiutil detach "$mnt" -quiet
+          done
       - name: Fichiers
         run: |
           mkdir out
