@@ -1,7 +1,7 @@
 # Paquet Arch Linux d'Orbit (compilé depuis les sources).
 # Utilisation : makepkg -si
 pkgname=orbit-launcher
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Launcher de jeux piloté à la manette, au clavier ou à la souris : Steam, Epic et jeux perso"
 arch=('x86_64')

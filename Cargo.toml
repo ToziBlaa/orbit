@@ -1,6 +1,6 @@
 [package]
 name = "orbit"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 default-run = "orbit"
 description = "Launcher de jeux plein écran, pilotable à la manette"
