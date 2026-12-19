@@ -78,9 +78,17 @@ jobs:
       - name: Outil de paquetage
         run: cargo install tauri-cli --version "^2" --locked
       - name: Paquet Apple Silicon
-        run: cargo tauri build --target aarch64-apple-darwin --bundles dmg
+        run: |
+          # orbit-cli voyage dans l'app : il doit être signé avant que Tauri scelle le paquet
+          cargo build --release --target aarch64-apple-darwin --bin orbit-cli
+          codesign --force --sign - target/aarch64-apple-darwin/release/orbit-cli
+          cargo tauri build --target aarch64-apple-darwin --bundles dmg
       - name: Paquet Intel
-        run: cargo tauri build --target x86_64-apple-darwin --bundles dmg
+        run: |
+          # orbit-cli voyage dans l'app : il doit être signé avant que Tauri scelle le paquet
+          cargo build --release --target x86_64-apple-darwin --bin orbit-cli
+          codesign --force --sign - target/x86_64-apple-darwin/release/orbit-cli
+          cargo tauri build --target x86_64-apple-darwin --bundles dmg
       - name: Signature de l'app (dans le dmg livré)
         run: |
           for dmg in target/aarch64-apple-darwin/release/bundle/dmg/*.dmg target/x86_64-apple-darwin/release/bundle/dmg/*.dmg; do
