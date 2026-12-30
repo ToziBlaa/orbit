@@ -86,6 +86,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Version
         run: bash scripts/check-version.sh
+      - name: Tests unitaires et test de fumée
+        run: |
+          cargo test --release
+          cargo build --release
+          bash scripts/smoke-test.sh
       - name: Outil de paquetage
         run: cargo install tauri-cli --version "^2" --locked
       - name: Paquet Apple Silicon
