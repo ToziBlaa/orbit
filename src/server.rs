@@ -100,6 +100,18 @@ fn static_file(path: &str) -> Resp {
     UI.get_file(rel).map(|f| Resp::Bytes(ct, f.contents().to_vec())).unwrap_or(Resp::NotFound)
 }
 
+/// Sons personnels : un fichier posé dans `data/sounds` remplace celui de l'interface.
+/// Ils restent sur la machine et survivent aux mises à jour.
+fn sound_file(path: &str) -> Resp {
+    let name = path.trim_start_matches("/sounds/");
+    if name.ends_with(".wav") && !name.contains(['/', '\\']) && !name.contains("..") {
+        if let Ok(b) = std::fs::read(paths::data_dir().join("sounds").join(name)) {
+            return Resp::Bytes(content_type(name), b);
+        }
+    }
+    static_file(path)
+}
+
 fn art_file(path: &str) -> Resp {
     // /art/<id>/<fichier>
     let parts: Vec<&str> = path.trim_start_matches("/art/").split('/').collect();
@@ -266,6 +278,7 @@ fn route(app: &Arc<App>, method: &Method, path: &str, query: &str, body: &str) -
             }),
             p if p.starts_with("/api/") => Resp::NotFound,
             p if p.starts_with("/art/") => art_file(p),
+            p if p.starts_with("/sounds/") => sound_file(p),
             p => static_file(p),
         };
     }

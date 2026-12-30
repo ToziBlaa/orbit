@@ -93,6 +93,8 @@ Les fichiers Windows ne sont pas signés : SmartScreen peut avertir au premier l
 
 Orbit cherche une nouvelle version à chaque ouverture. Sous Windows et en AppImage, avec les « Mises à jour automatiques », il la télécharge, vérifie son empreinte et redémarre dessus ; si la recherche dure plus que l'animation d'ouverture, une bannière propose de redémarrer, sinon l'installation se fait au lancement suivant. Sans les mises à jour automatiques, il demande : mettre à jour, plus tard, ou ne plus demander pour cette version. Pour les autres formats il ouvre la page de téléchargement. Réglages : « Mises à jour automatiques » et « Rechercher des mises à jour ».
 
+Sons personnels : les fichiers `navigation.wav`, `default_activation.wav`, `into_game_detail.wav` et `launch_game.wav` placés dans le dossier `sounds` des données d'Orbit (`data/sounds`) remplacent les sons de l'interface. Les quatre sont nécessaires, et les mises à jour ne les touchent pas.
+
 ### Compiler soi-même
 
 **Windows** : WebView2 (déjà présent sur Windows 11) et [Rust](https://rustup.rs).
