@@ -237,10 +237,12 @@ pub fn apply_pending() -> bool {
 }
 
 /// Supprime l'ancienne version laissée par la dernière mise à jour.
-pub fn cleanup_old() {
-    if let Some(t) = target_path() {
-        let _ = std::fs::remove_file(old_path(&t));
-    }
+/// Renvoie vrai s'il y en avait une : Orbit sort alors tout juste d'une mise à jour.
+pub fn cleanup_old() -> bool {
+    let Some(old) = target_path().map(|t| old_path(&t)) else { return false };
+    let existed = old.is_file();
+    let _ = std::fs::remove_file(old);
+    existed
 }
 
 #[cfg(test)]

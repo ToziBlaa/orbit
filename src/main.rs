@@ -6,7 +6,7 @@ use tauri::{WebviewUrl, WebviewWindowBuilder};
 
 fn main() {
     // Une mise à jour téléchargée s'installe ici, avant d'ouvrir la fenêtre
-    orbit::updater::cleanup_old();
+    let updated = orbit::updater::cleanup_old();
     if orbit::updater::apply_pending() {
         return;
     }
@@ -32,6 +32,11 @@ fn main() {
             #[cfg(windows)]
             let builder = builder.additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required");
             let window = builder.build()?;
+            // Après une mise à jour, l'ancienne fenêtre s'est fermée et Windows laisse la nouvelle derrière
+            // les autres : on la ramène devant
+            if updated {
+                let _ = window.set_focus();
+            }
             let handle = tauri_app.handle().clone();
             std::thread::spawn(move || {
                 for cmd in rx {
