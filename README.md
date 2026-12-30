@@ -5,7 +5,7 @@
 # Orbit
 
 **Un launcher de jeux sobre, pilotable à la manette, au clavier ou à la souris.**
-Steam, Epic, Ubisoft Connect, GOG Galaxy, l'app EA, Heroic, Lutris et tes jeux perso au même endroit, avec leurs infos retrouvées automatiquement à partir du titre. Aucun compte, aucune clé d'API.
+Steam, Epic, Ubisoft Connect, GOG Galaxy, l'app EA, Heroic, Lutris et les jeux perso au même endroit, avec leurs infos retrouvées automatiquement à partir du titre. Aucun compte, aucune clé d'API.
 
 ![Licence MIT](https://img.shields.io/badge/licence-MIT-white?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2021-white?style=flat-square&logo=rust&logoColor=black)
@@ -22,7 +22,7 @@ Steam, Epic, Ubisoft Connect, GOG Galaxy, l'app EA, Heroic, Lutris et tes jeux p
 
 Les launchers de chaque boutique ont leur propre interface, rarement pensée pour un canapé. Orbit les réunit dans une seule bibliothèque sobre, lisible de loin et utilisable sans clavier ni souris.
 
-- **Toute ta bibliothèque au même endroit** : jeux installés de Steam, Epic, Ubisoft Connect, GOG Galaxy, de l'app EA, de Heroic et de Lutris, et n'importe quel programme que tu ajoutes à la main (`.exe`, AppImage, `.app`, script).
+- **Toute la bibliothèque au même endroit** : jeux installés de Steam, Epic, Ubisoft Connect, GOG Galaxy, de l'app EA, de Heroic et de Lutris, et n'importe quel programme ajouté à la main (`.exe`, AppImage, `.app`, script).
 - **Manette, clavier ou souris** : navigation à la croix directionnelle ou au stick, raccourcis sur les boutons. Orbit s'ouvre dans une fenêtre ; un bouton (ou F11) passe en plein écran.
 - **Pas de lancement par erreur** : pour lancer un jeu, on maintient la validation une seconde, avec un halo qui part du centre de la jaquette.
 - **Mises à jour intégrées** : Orbit cherche les nouvelles versions et les installe au lancement suivant (désactivable).
@@ -31,8 +31,8 @@ Les launchers de chaque boutique ont leur propre interface, rarement pensée pou
 - **Raccourcis** listés dans les réglages ; les symboles de touches ne s'affichent qu'avec une manette.
 - **Symboles de boutons adaptés** : Xbox, PlayStation, Switch ou Steam Controller détectés tout seuls, affichés en blanc.
 - **Infos retrouvées par le titre** : genre, éditeur, année, description, jaquette et bannière.
-- **Sans clé, sans compte** : les sources sont ouvertes, donc tu peux le partager à des amis sans rien configurer.
-- **Lecture seule** : Orbit lit les dossiers de Steam et d'Epic et le registre d'Ubisoft Connect et de GOG et les dossiers de l'app EA, il ne modifie jamais tes jeux.
+- **Sans clé, sans compte** : les sources sont ouvertes, il se partage sans rien configurer.
+- **Lecture seule** : Orbit lit les dossiers de Steam et d'Epic et le registre d'Ubisoft Connect et de GOG et les dossiers de l'app EA, il ne modifie jamais les jeux.
 
 ## Aperçu
 
@@ -65,9 +65,9 @@ Orbit n'utilise que des sources sans clé :
 2. **Le catalogue de GOG** (API publique, sans compte) pour les jeux absents de Steam : jaquette verticale, bannière, développeur, année, genres.
 3. **Wikipédia et Wikidata** en dernier repli (genre, éditeur, date de sortie, image).
 
-Pour chaque jeu, plusieurs correspondances sont proposées avec un pourcentage de confiance (distance d'édition et recouvrement de mots). Tu valides ou tu corriges le titre, rien n'est imposé. Pour les jeux Steam et Epic, le titre vient directement de la boutique.
+Pour chaque jeu, plusieurs correspondances sont proposées avec un pourcentage de confiance (distance d'édition et recouvrement de mots). Le titre peut être validé ou corrigé, rien n'est imposé. Pour les jeux Steam et Epic, le titre vient directement de la boutique.
 
-> Orbit n'envoie que le titre du jeu à ces services, jamais d'information sur toi ou sur ta machine.
+> Orbit n'envoie que le titre du jeu à ces services, jamais d'information sur l'utilisateur ou sur sa machine.
 
 ## Installation
 
@@ -160,7 +160,7 @@ cargo test --release
 - **Epic, Ubisoft, GOG, EA sous Linux** : leurs lanceurs officiels n'existent pas sous Linux. Orbit y lit Steam, **Heroic** (jeux Epic, GOG et Amazon installés par Heroic, jeux ajoutés à la main) et **Lutris**, ainsi que les jeux ajoutés à la main. Les lanceurs officiels d'Ubisoft Connect, de GOG Galaxy et de l'app EA ne sont lus que sous Windows. L'app EA n'est cherchée que dans les dossiers « EA Games » (les jeux installés ailleurs ne sont pas vus).
 - **Heroic et Lutris** : Lutris est testé avec une vraie installation et une vraie base ; Heroic est lu d'après le format décrit dans son code source (jamais essayé avec un compte réel). Les jeux de Heroic et de Lutris se lancent par le lien du lanceur, qui doit donc être installé ; Orbit ne lit que leurs fichiers, sans rien modifier.
 - **Jeux non Steam** : seule une jaquette est récupérée, pas de bannière ni de logo.
-- Les utilitaires Steam (comme Lossless Scaling) apparaissent comme des jeux ; tu peux les retirer depuis leur fiche.
+- Les utilitaires Steam (comme Lossless Scaling) apparaissent comme des jeux ; ils peuvent être retirés depuis leur fiche.
 - L'API du magasin Steam n'est pas documentée officiellement et peut changer.
 
 ## Crédits
