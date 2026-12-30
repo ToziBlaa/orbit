@@ -435,14 +435,19 @@ img, svg { -webkit-user-drag: none; user-drag: none; }
 
 /* ---------- animation d'ouverture ---------- */
 #splash { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; gap: 24px; background: var(--bg); color: #f2f2f0; transition: opacity .35s ease; }
-#splash svg { width: 104px; height: 104px; overflow: visible; }
+/* On n'anime que « transform » et « opacity » sur des éléments HTML (jamais l'intérieur d'un SVG) : la carte graphique
+   les joue seule, à la fréquence de l'écran (60, 144, 240 Hz…), même pendant que l'interface se charge. */
+#splash .mark { position: relative; width: 104px; height: 104px; }
+#splash .logo, #splash .orbit { position: absolute; inset: 0; }
+#splash svg { display: block; width: 100%; height: 100%; }
+#splash .orbit i { position: absolute; left: 46px; top: -21px; width: 12px; height: 12px; border-radius: 50%; background: currentColor; }
 #splash .wm { font-size: 52px; font-weight: 700; letter-spacing: -.03em; }
-#splash .hx, #splash .tr, #splash .orb, #splash .wm { opacity: 0; }
-#splash .hx, #splash .tr, #splash .orb { transform-origin: 170px 170px; }
-#splash.play .orb { animation: splash-orbit 1.2s cubic-bezier(.5, 0, .3, 1) forwards; }
-#splash.play .hx, #splash.play .tr { animation: splash-logo .9s .35s cubic-bezier(.3, 0, .2, 1) forwards; }
-#splash.play .wm { animation: splash-name .45s 1.1s ease forwards; }
+#splash .logo, #splash .orbit, #splash .wm { opacity: 0; }
+#splash.play .logo, #splash.play .orbit, #splash.play .wm, #splash.out { will-change: transform, opacity; }
+#splash.play .orbit { animation: splash-orbit 1.2s cubic-bezier(.5, 0, .3, 1) forwards; }
+#splash.play .logo { animation: splash-logo .9s .35s cubic-bezier(.3, 0, .2, 1) both; }
+#splash.play .wm { animation: splash-name .45s 1.1s cubic-bezier(.3, 0, .2, 1) both; }
 #splash.out { opacity: 0; pointer-events: none; }
-@keyframes splash-orbit { 0% { opacity: 0; transform: rotate(0); } 12% { opacity: 1; } 82% { opacity: 1; transform: rotate(360deg); } 100% { opacity: 0; transform: rotate(360deg) scale(.2); } }
+@keyframes splash-orbit { 0% { opacity: 0; transform: rotate(0deg) scale(1); } 12% { opacity: 1; } 82% { opacity: 1; transform: rotate(360deg) scale(1); } 100% { opacity: 0; transform: rotate(360deg) scale(.2); } }
 @keyframes splash-logo { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: scale(1); } }
-@keyframes splash-name { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes splash-name { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
