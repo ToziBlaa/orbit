@@ -23,10 +23,11 @@ pub fn start(app: Arc<App>, port: u16) -> Result<String, String> {
     let server = Server::http(("127.0.0.1", port)).map_err(|e| e.to_string())?;
     let addr = server.server_addr().to_ip().ok_or("adresse introuvable")?;
     app.auto_update_once();
+    let port = addr.port();
     std::thread::spawn(move || {
         for req in server.incoming_requests() {
             let app = app.clone();
-            std::thread::spawn(move || handle(app, req));
+            std::thread::spawn(move || handle(app, req, port));
         }
     });
     Ok(format!("http://{addr}"))
@@ -366,7 +367,20 @@ fn route(app: &Arc<App>, method: &Method, path: &str, query: &str, body: &str) -
     }
 }
 
-fn handle(app: Arc<App>, mut req: Request) {
+/// Seule l'interface d'Orbit peut parler au serveur. Sans ce contrôle, un site web ouvert dans un navigateur
+/// pourrait lui envoyer des ordres (ajouter puis lancer un programme) : `Origin` trahit une page d'ailleurs,
+/// `Host` un nom de domaine détourné vers 127.0.0.1.
+fn from_orbit(host: Option<&str>, origin: Option<&str>, port: u16) -> bool {
+    let local = |h: &str| h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}");
+    host.map_or(false, local) && origin.map_or(true, |o| o.strip_prefix("http://").map_or(false, local))
+}
+
+fn handle(app: Arc<App>, mut req: Request, port: u16) {
+    let value = |name: &'static str| req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.to_string());
+    if !from_orbit(value("Host").as_deref(), value("Origin").as_deref(), port) {
+        let _ = req.respond(Response::from_string("refusé").with_status_code(403));
+        return;
+    }
     let method = req.method().clone();
     let url = req.url().to_string();
     let (path, query) = url.split_once('?').unwrap_or((url.as_str(), ""));
@@ -390,4 +404,21 @@ fn handle(app: Arc<App>, mut req: Request) {
 
 fn orbit_repo() -> &'static str {
     crate::updater::REPO
+}
+
+#[cfg(test)]
+mod tests_origine {
+    use super::from_orbit;
+
+    #[test]
+    fn seule_l_interface_parle_au_serveur() {
+        assert!(from_orbit(Some("127.0.0.1:7777"), None, 7777));
+        assert!(from_orbit(Some("127.0.0.1:7777"), Some("http://127.0.0.1:7777"), 7777));
+        assert!(from_orbit(Some("localhost:7777"), Some("http://localhost:7777"), 7777));
+        // Un autre site, un nom détourné, une page sans origine, pas d'en-tête Host
+        assert!(!from_orbit(Some("127.0.0.1:7777"), Some("https://exemple.test"), 7777));
+        assert!(!from_orbit(Some("exemple.test:7777"), Some("http://exemple.test:7777"), 7777));
+        assert!(!from_orbit(Some("127.0.0.1:7777"), Some("null"), 7777));
+        assert!(!from_orbit(None, None, 7777));
+    }
 }
