@@ -63,7 +63,8 @@ Par défaut, Orbit n'utilise que des sources sans clé :
 
 1. **Magasin Steam** : recherche par titre, fiche détaillée en français, jaquettes et bannières du serveur d'images de Steam.
 2. **Le catalogue de GOG** (API publique, sans compte) pour les jeux absents de Steam : jaquette verticale, bannière, développeur, année, genres.
-3. **Wikipédia et Wikidata** en dernier repli (genre, éditeur, date de sortie, image).
+3. **Lutris** (API publique, sans compte) : jaquette verticale et année, notamment pour les jeux de console.
+4. **Wikipédia et Wikidata** en dernier repli (genre, éditeur, date de sortie, image), et pour le résumé en français des fiches venues de Lutris.
 
 Pour chaque jeu, plusieurs correspondances sont proposées avec un pourcentage de confiance (distance d'édition et recouvrement de mots). Le titre peut être validé ou corrigé, rien n'est imposé. Pour les jeux Steam et Epic, le titre vient directement de la boutique.
 

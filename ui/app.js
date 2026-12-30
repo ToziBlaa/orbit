@@ -19,8 +19,8 @@
   const SOURCES = [['all', 'Tous les jeux'], ['steam', 'Steam'], ['epic', 'Epic Games'], ['ubisoft', 'Ubisoft Connect'], ['gog', 'GOG Galaxy'], ['ea', 'EA app'], ['heroic', 'Heroic'], ['lutris', 'Lutris'], ['custom', 'Personnalisés']];
   // Ces deux sources n'apparaissent dans la liste que si elles contiennent des jeux
   const shownSources = () => SOURCES.filter(([k]) => !['heroic', 'lutris'].includes(k) || S.filter === k || S.games.some((g) => g.source === k));
-  const PROV_FULL = { steam: 'magasin Steam', gog: 'catalogue GOG', wikipedia: 'Wikipédia' };
-  const PROV_SHORT = { steam: 'Steam', gog: 'GOG', wikipedia: 'Wikipédia' };
+  const PROV_FULL = { steam: 'magasin Steam', gog: 'catalogue GOG', wikipedia: 'Wikipédia', lutris: 'Lutris', igdb: 'IGDB' };
+  const PROV_SHORT = { steam: 'Steam', gog: 'GOG', wikipedia: 'Wikipédia', lutris: 'Lutris', igdb: 'IGDB' };
   const SRC_NAME = { steam: 'Steam', epic: 'Epic Games', ubisoft: 'Ubisoft Connect', gog: 'GOG Galaxy', ea: 'EA app', heroic: 'Heroic', lutris: 'Lutris', custom: 'Perso' };
   const LAUNCHER = { steam: 'Steam', epic: 'Epic Games Launcher', ubisoft: 'Ubisoft Connect', ea: 'EA app', heroic: 'Heroic Games Launcher', lutris: 'Lutris' };
 
@@ -439,7 +439,7 @@
         `<button class="setrow f" data-k="s:igdb-ok" data-act="igdb-save">Enregistrer<span class="d">${f.busy ? 'Vérification…' : ''}</span></button>`];
     const grp = (t, l) => `<div class="sgrp"><h2>${t}</h2>${l.join('')}</div>`;
     const right = (S.showKeys !== false ? shortcutsHTML() : '')
-      + `<p class="about">Orbit ${esc(u.current)} · informations des jeux : magasin Steam, catalogue GOG et Wikipédia, sans compte ni clé${S.igdb.configured ? ', et IGDB avec tes identifiants' : ''}.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers et le registre de tes lanceurs.</p>`;
+      + `<p class="about">Orbit ${esc(u.current)} · informations des jeux : magasin Steam, catalogue GOG, Lutris et Wikipédia, sans compte ni clé${S.igdb.configured ? ', et IGDB avec tes identifiants' : ''}.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers et le registre de tes lanceurs.</p>`;
     return `<div class="settings" data-scroll="settings"><h1>Réglages</h1>
       <div class="scols"><div class="scol">${grp('Affichage', display)}${grp('Mises à jour', updates)}${grp('Bibliothèque', lib)}${grp('IGDB (facultatif)', igdb)}<div class="sgrp"><button class="setrow f quit" data-k="s:quit" data-act="quit">Quitter Orbit</button></div></div>
       <div class="scol right">${right}</div></div></div>`;

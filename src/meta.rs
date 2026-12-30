@@ -1,6 +1,6 @@
 //! Détection des métadonnées par titre. Par défaut, uniquement des sources ouvertes (aucune clé, aucun compte) :
 //! - le magasin Steam (recherche + fiche, jaquettes sur le CDN de Steam) ;
-//! - Wikipédia + Wikidata en repli pour ce qui n'est pas sur Steam ;
+//! - le catalogue GOG, puis Lutris (jaquettes et année), puis Wikipédia + Wikidata pour ce qui n'est pas sur Steam ;
 //! - IGDB en plus, seulement si l'utilisateur a saisi ses identifiants (voir `igdb.rs`).
 
 use crate::model::{Art, Candidate, Game, Launch, Meta, ART_VERSION};
@@ -455,6 +455,39 @@ fn wiki_search(title: &str) -> Vec<Candidate> {
     out
 }
 
+// ---------------------------------------------------------------- Lutris
+
+/// Le site du lanceur Lutris : jaquettes (venues d'IGDB) et année, sans compte ni clé. Pas de résumé :
+/// il est repris de Wikipédia au moment d'appliquer la fiche.
+fn lutris_search(title: &str) -> Vec<Candidate> {
+    get_json(&format!("https://lutris.net/api/games?search={}", url_encode(title))).map(|v| lutris_candidates(&v, title)).unwrap_or_default()
+}
+
+fn lutris_candidates(v: &Value, title: &str) -> Vec<Candidate> {
+    let mut all: Vec<Candidate> = v["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|g| {
+            let name = g["name"].as_str()?;
+            // Sans jaquette, Lutris n'apporte rien de plus que les autres sources
+            let cover = g["coverart"].as_str().filter(|u| u.starts_with("https://"))?;
+            Some(Candidate {
+                provider: "lutris".into(),
+                id: g["slug"].as_str()?.to_string(),
+                title: name.to_string(),
+                year: g["year"].as_u64().map(|y| y as u32),
+                score: similarity(title, name),
+                header_image: cover.to_string(),
+                ..Default::default()
+            })
+        })
+        .collect();
+    all.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    all.truncate(4);
+    all
+}
+
 // ---------------------------------------------------------------- API publique
 
 /// Cherche un jeu par titre. Steam d'abord ; Wikipédia si Steam ne trouve pas de correspondance sûre.
@@ -466,12 +499,15 @@ pub fn search(title: &str) -> Vec<Candidate> {
     let title = expanded.as_deref().unwrap_or(title);
     let mut all = steam_search(title);
     let best_of = |l: &[Candidate]| l.iter().map(|c| c.score).fold(0.0_f32, f32::max);
-    // Steam d'abord, puis IGDB (s'il est configuré), le catalogue GOG et Wikipédia, tant qu'aucune correspondance n'est assez sûre
+    // Steam d'abord, puis IGDB (s'il est configuré), le catalogue GOG, Lutris et Wikipédia, tant qu'aucune correspondance n'est assez sûre
     if best_of(&all) < 0.8 {
         all.extend(igdb::search(title));
     }
     if best_of(&all) < 0.8 {
         all.extend(gog_search(title));
+    }
+    if best_of(&all) < 0.8 {
+        all.extend(lutris_search(title));
     }
     if best_of(&all) < 0.8 {
         all.extend(wiki_search(title));
@@ -622,14 +658,40 @@ pub fn steam_candidate(appid: u64) -> Option<Candidate> {
     steam_details(appid)
 }
 
-/// Les fiches d'IGDB sont en anglais : on reprend le texte français de Wikipédia quand le jeu y est.
+/// Résumé de la page française de Wikipédia qui correspond à une fiche Wikidata, si elle existe.
+fn french_summary(qid: &str) -> Option<String> {
+    let v = get_json(&format!("https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=sitelinks&sitefilter=frwiki&ids={qid}"))?;
+    let page = v.pointer(&format!("/entities/{qid}/sitelinks/frwiki/title"))?.as_str()?;
+    let v = get_json(&format!(
+        "https://fr.wikipedia.org/w/api.php?action=query&format=json&prop=extracts&exintro=1&explaintext=1&exsentences=3&redirects=1&titles={}",
+        url_encode(page)
+    ))?;
+    let text = v.pointer("/query/pages")?.as_object()?.values().next()?.get("extract")?.as_str()?.trim();
+    (!text.is_empty()).then(|| text.to_string())
+}
+
+/// La recherche Wikipédia et IGDB répondent en anglais, Lutris ne donne pas de résumé : on reprend le texte
+/// français de Wikipédia quand le jeu y est, et ce que Wikipédia sait de plus (genres, développeur).
 fn in_french(c: &Candidate) -> Candidate {
     let mut out = c.clone();
-    if let Some(w) = wiki_search(&c.title).into_iter().find(|w| w.score >= 0.85 && !w.description.is_empty()) {
-        out.description = w.description;
-        if !w.genres.is_empty() {
-            out.genres = w.genres;
-        }
+    let page = if c.provider == "wikipedia" {
+        Some(c.id.clone())
+    } else {
+        wiki_search(&c.title).into_iter().find(|w| w.score >= 0.85).map(|w| {
+            if out.description.is_empty() {
+                out.description = w.description;
+            }
+            if !w.genres.is_empty() {
+                out.genres = w.genres;
+            }
+            if out.developer.is_empty() {
+                out.developer = w.developer;
+            }
+            w.id
+        })
+    };
+    if let Some(text) = page.and_then(|q| french_summary(&q)) {
+        out.description = text;
     }
     out
 }
@@ -638,7 +700,7 @@ fn in_french(c: &Candidate) -> Candidate {
 pub fn apply(game: &mut Game, c: &Candidate) {
     // Une fiche GOG trouvée par recherche n'a pas de description : on la complète avec la fiche détaillée
     let translated;
-    let c = if c.provider == "igdb" {
+    let c = if matches!(c.provider.as_str(), "igdb" | "lutris" | "wikipedia") {
         translated = in_french(c);
         &translated
     } else {
@@ -663,7 +725,7 @@ pub fn apply(game: &mut Game, c: &Candidate) {
     };
     let art = match c.provider.as_str() {
         "steam" => c.id.parse::<u64>().map(|id| download_steam_art(&game.id, id, &c.header_image)).unwrap_or_default(),
-        "gog" | "igdb" => {
+        "gog" | "igdb" | "lutris" => {
             let image = |url: &str| (!url.is_empty()).then(|| get_bytes(url)).flatten().filter(|b| image_size(b).is_some());
             let cover = image(&c.header_image);
             let portrait = cover.as_deref().map_or(false, is_portrait);
@@ -723,6 +785,18 @@ pub fn enrich(game: &mut Game) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lit_les_resultats_de_lutris() {
+        let v = serde_json::json!({ "results": [
+            { "name": "Autre Jeu", "slug": "autre-jeu", "year": 2001, "coverart": "https://lutris.net/b.jpg" },
+            { "name": "Luigi's Mansion 3", "slug": "luigis-mansion-3", "year": 2019, "coverart": "https://lutris.net/a.jpg" },
+            { "name": "Sans jaquette", "slug": "sans", "year": 2000, "coverart": null },
+        ] });
+        let l = lutris_candidates(&v, "Luigi's Mansion 3");
+        assert_eq!(l.len(), 2);
+        assert_eq!((l[0].id.as_str(), l[0].year, l[0].header_image.as_str()), ("luigis-mansion-3", Some(2019), "https://lutris.net/a.jpg"));
+    }
 
     #[test]
     fn nettoie_les_noms_de_fichiers() {
