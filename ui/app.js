@@ -7,11 +7,12 @@
   const G = (a, s) => (Input.mode === 'pad' ? Input.glyph(a, s) : '');
   const syncMode = () => document.body.classList.toggle('padmode', Input.mode === 'pad');
 
+  const newAdd = () => ({ step: 'browse', path: '', parent: null, entries: [], places: [], hist: [], fwd: [], find: '', typed: null, selected: '', loading: true, file: '', title: '', args: '', cands: [], idx: -1, busy: false });
   const S = {
     games: [], scanning: false, enriching: 0, update: { current: '', latest: '', available: false, ready: false, can_self_update: false, error: '', checked_at: 0 }, update_checking: false, settings: { fullscreen: false, sounds: true }, battery: { present: false }, steam_found: true, epic_found: false,
     screen: 'home', prev: 'home', sel: null, detail: null,
     filter: 'all', sort: 'recent', query: '',
-    add: { step: 'browse', path: '', parent: null, entries: [], loading: false, file: '', title: '', args: '', cands: [], idx: -1, busy: false },
+    add: newAdd(),
     modal: null,
   };
   const SOURCES = [['all', 'Tous les jeux'], ['steam', 'Steam'], ['epic', 'Epic Games'], ['ubisoft', 'Ubisoft Connect'], ['gog', 'GOG Galaxy'], ['ea', 'EA app'], ['heroic', 'Heroic'], ['lutris', 'Lutris'], ['custom', 'Personnalisés']];
@@ -167,7 +168,7 @@
     else if (S.screen === 'home') h = hint('confirm', 'Jouer (maintenir)') + hint('x', 'Détails') + hint('y', 'Rechercher') + `<span class="hint">${G('lb')}${G('rb')} Onglets</span>`;
     else if (S.screen === 'library') h = hint('confirm', 'Jouer (maintenir)') + hint('x', 'Détails') + hint('y', 'Trier') + `<span class="hint">${G('lt')}${G('rt')} Source</span>` + hint('back', 'Retour');
     else if (S.screen === 'detail') h = hint('confirm', 'Jouer (maintenir)') + hint('x', 'Redétecter') + hint('y', 'Favori') + hint('back', 'Retour');
-    else if (S.screen === 'add') h = hint('confirm', 'Choisir') + (S.add.step === 'detect' ? hint('y', 'Chercher à nouveau') : '') + hint('back', 'Retour');
+    else if (S.screen === 'add') h = hint('confirm', 'Choisir') + (S.add.step === 'detect' ? hint('y', 'Chercher à nouveau') : '') + hint('back', S.add.step === 'browse' && S.add.parent !== null ? 'Dossier parent' : 'Retour');
     else h = hint('confirm', 'Valider') + hint('back', 'Retour');
     if (Input.mode !== 'pad') return '';
     return `<footer class="foot">${h}<span class="grow"></span><span class="padinfo">${Input.deviceHTML()}</span></footer>`;
@@ -286,14 +287,65 @@
     rows.push(`<button class="cand f ${idx === -1 ? 'on' : ''}" data-k="cand:none" data-act="pick" data-i="-1" style="min-height:64px"><div class="tx"><div class="tt" style="font-size:16px">Aucune de ces réponses</div><div class="sb">Ajouter sans métadonnées, ou corriger le titre puis chercher à nouveau</div></div></button>`);
     return rows.join('');
   }
+  // -- explorateur de fichiers
+  const fold = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const fileDate = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString('fr-FR') : '');
+  function fileSize(n) {
+    if (n == null) return '';
+    if (n < 1024) return `${n} o`;
+    const u = ['Ko', 'Mo', 'Go'];
+    let i = -1;
+    do { n /= 1024; i++; } while (n >= 1024 && i < 2);
+    return `${n.toLocaleString('fr-FR', { maximumFractionDigits: n < 10 ? 1 : 0 })} ${u[i]}`;
+  }
+  function fileType(e) {
+    if (e.kind === 'dir') return 'Dossier';
+    const n = e.name.toLowerCase();
+    if (n.endsWith('.exe') || n.endsWith('.app')) return 'Application';
+    if (n.endsWith('.appimage')) return 'AppImage';
+    if (n.endsWith('.sh')) return 'Script';
+    return 'Programme';
+  }
+  function browseHTML() {
+    const a = S.add;
+    const nav = (k, label, glyph, on) => `<button class="nav f" data-k="fs:${k}" data-act="fs-${k}" title="${label}" aria-label="${label}" ${on ? '' : 'disabled'}>${glyph}</button>`;
+    const find = fold(a.find);
+    let first = true;
+    const rows = a.entries.map((e, i) => {
+      const hidden = find && !fold(e.name).includes(find);
+      const auto = !hidden && first ? (first = false, 'data-autofocus') : '';
+      return `<button class="file f ${e.kind} ${a.selected === e.path ? 'on' : ''}" ${auto} ${hidden ? 'hidden' : ''} data-k="fs:${i}" data-act="fs" data-path="${esc(e.path)}" data-kind="${e.kind}" data-name="${esc(fold(e.name))}">${e.kind === 'dir' ? ICON_DIR : ICON_EXE}<span class="nm">${esc(e.name)}</span><span class="dt">${fileDate(e.modified)}</span><span class="ty">${a.path ? fileType(e) : ''}</span><span class="sz">${e.kind === 'exe' ? fileSize(e.size) : ''}</span></button>`;
+    }).join('');
+    const places = [{ name: 'Ce PC', path: '' }, ...a.places].map((p, i) => `<button class="place f ${a.path === p.path ? 'on' : ''}" data-k="fs:place${i}" data-act="fs-place" data-path="${esc(p.path)}">${ICON_DIR}<span>${esc(p.name)}</span></button>`).join('');
+    return `<div class="add"><h1>Ajouter un jeu</h1><p class="sub">Double-clique sur un dossier pour l'ouvrir, sur un programme pour le choisir. Tu peux aussi taper ou coller un chemin.</p>
+      <div class="xbar">${nav('back', 'Précédent', '←', a.hist.length)}${nav('fwd', 'Suivant', '→', a.fwd.length)}${nav('up', 'Dossier parent', '↑', a.parent !== null)}
+        <input class="inp f path" id="apath" data-k="fs:path" type="text" spellcheck="false" value="${esc(a.typed != null ? a.typed : a.path)}" placeholder="Ce PC — tape ou colle un chemin puis Entrée" aria-label="Chemin du dossier">
+        <input class="inp f find" id="afind" data-k="fs:find" type="text" spellcheck="false" value="${esc(a.find)}" placeholder="Rechercher dans ce dossier" aria-label="Rechercher dans ce dossier"></div>
+      <div class="xmain"><nav class="places" data-scroll="places">${places}</nav>
+        <div class="xlist"><div class="xhead"><span class="nm">Nom</span><span class="dt">Modifié le</span><span class="ty">Type</span><span class="sz">Taille</span></div>
+          <div class="files" data-scroll="files">${a.loading ? '<span class="spin"></span>' : rows || '<p class="empty">Aucun dossier ni programme ici.</p>'}</div></div></div></div>`;
+  }
+  // Un clic sélectionne sans redessiner (sinon le deuxième clic du double-clic serait perdu)
+  function selectRow(el) {
+    S.add.selected = el.dataset.path;
+    el.parentElement.querySelectorAll('.file.on').forEach((n) => n.classList.remove('on'));
+    el.classList.add('on');
+  }
+  function filterRows(text) {
+    S.add.find = text;
+    const find = fold(text);
+    document.querySelectorAll('.files .file').forEach((n) => { n.hidden = !!find && !n.dataset.name.includes(find); });
+  }
+  function openParent() { if (S.add.parent !== null) browse(S.add.parent); }
+  function historyStep(dir) {
+    const a = S.add;
+    const from = dir < 0 ? a.hist : a.fwd;
+    if (from.length) browse(from[from.length - 1], dir < 0 ? 'back' : 'fwd');
+  }
+
   function addHTML() {
     const a = S.add;
-    if (a.step === 'browse') {
-      const up = a.parent !== null ? `<button class="file f" data-k="fs:up" data-act="fs" data-path="${esc(a.parent)}">${ICON_DIR}<span>.. dossier parent</span></button>` : '';
-      return `<div class="add"><h1>Ajouter un jeu</h1><p class="sub">Choisis le programme du jeu (.exe sous Windows, exécutable ou AppImage sous Linux, .app sous macOS). Orbit retrouvera ses informations avec son titre.</p>
-        <div class="crumb">${esc(a.path || 'Ce PC')}</div>
-        <div class="files" data-scroll="files">${a.loading ? '<span class="spin"></span>' : up + a.entries.map((e, i) => `<button class="file f ${e.kind}" data-k="fs:${i}" data-act="fs" data-path="${esc(e.path)}" data-kind="${e.kind}">${e.kind === 'dir' ? ICON_DIR : ICON_EXE}<span>${esc(e.name)}</span></button>`).join('') || '<p style="color:var(--mut2);padding:20px">Dossier vide.</p>'}</div></div>`;
-    }
+    if (a.step === 'browse') return browseHTML();
     const sel = a.idx >= 0 ? a.cands[a.idx] : null;
     const f = flat(sel ? sel.title : a.title);
     return `<div class="add"><h1>Ajouter un jeu</h1><p class="sub">Vérifie le titre et choisis la bonne correspondance.</p>
@@ -458,7 +510,7 @@
     if (to === 'detail') { S.prev = S.screen === 'detail' ? S.prev : S.screen; }
     S.screen = to;
     S.modal = null;
-    if (to === 'add') { S.add = { step: 'browse', path: '', parent: null, entries: [], loading: false, file: '', title: '', args: '', cands: [], idx: -1, busy: false }; browse(''); }
+    if (to === 'add') { S.add = newAdd(); browse('', 'start'); }
     render({ fresh: true });
   }
   function openDetail(id) {
@@ -474,6 +526,7 @@
     if (S.modal) { S.modal = null; render({ keep: true }); return; }
     if (S.screen === 'detail') { S.screen = S.prev || 'home'; render({ fresh: true, focus: 'card:' + S.detail }); return; }
     if (S.screen === 'add' && S.add.step === 'detect') { S.add.step = 'browse'; render(); return; }
+    if (S.screen === 'add' && S.add.parent !== null) { openParent(); return; }
     if (S.screen !== 'home') go('home', true);
   }
   // Lancer un jeu demande de maintenir la validation 1 seconde (barre de chargement), pour éviter les lancements par erreur
@@ -528,13 +581,22 @@
     const r = await api('/api/launch', { id });
     if (r) setTimeout(() => refresh(), 1500);
   }
-  async function browse(path) {
-    S.add.loading = true;
-    if (S.screen === 'add') render({ keep: true });
+  async function browse(path, how) {
+    const a = S.add;
     const r = await api('/api/fs?path=' + encodeURIComponent(path));
-    S.add.loading = false;
-    if (r) { S.add.path = r.path; S.add.parent = r.parent; S.add.entries = r.entries; }
-    if (S.screen === 'add' && S.add.step === 'browse') { render({ fresh: true }); }
+    if (!r || S.add !== a) return; // chemin refusé (le message s'affiche) ou écran quitté entre-temps
+    if (r.file) { a.typed = null; inspect(r.file); return; }
+    if (how === 'back') { a.hist.pop(); a.fwd.push(a.path); }
+    else if (how === 'fwd') { a.fwd.pop(); a.hist.push(a.path); }
+    else if (how !== 'start' && r.path !== a.path) { a.hist.push(a.path); a.fwd = []; }
+    const from = a.path;
+    Object.assign(a, { path: r.path, parent: r.parent, entries: r.entries, places: r.places, loading: false, typed: null, find: '', selected: '' });
+    if (S.screen === 'add' && a.step === 'browse') {
+      // En remontant, on retombe sur le dossier d'où l'on vient
+      const i = a.entries.findIndex((e) => e.path === from);
+      if (i >= 0) a.selected = from;
+      render({ fresh: true, focus: i >= 0 ? 'fs:' + i : undefined });
+    }
   }
   async function inspect(path) {
     S.add.step = 'detect'; S.add.file = path; S.add.busy = true; S.add.cands = []; S.add.idx = -1;
@@ -615,7 +677,14 @@
       case 'fav': api('/api/favorite', { id: d.id }).then(() => refresh(true)); break;
       case 'scan': api('/api/scan', {}).then(() => { S.scanning = true; render({ keep: true }); pollUntilIdle(); }); break;
       case 'filter': S.filter = d.v; S.sel = null; render({ focus: 'src:' + d.v }); break;
-      case 'fs': if (d.kind === 'exe') inspect(d.path); else browse(d.path); break;
+      case 'fs': // à la souris : un clic sélectionne, un double-clic ouvre ; clavier et manette ouvrent directement
+        if (e.detail === 1) selectRow(el);
+        else if (e.detail === 0 || e.detail === 2) { if (d.kind === 'exe') inspect(d.path); else browse(d.path); }
+        break;
+      case 'fs-place': browse(d.path); break;
+      case 'fs-up': openParent(); break;
+      case 'fs-back': historyStep(-1); break;
+      case 'fs-fwd': historyStep(1); break;
       case 'pick': {
         const i = +d.i;
         if (S.modal) modalPick(i); else { S.add.idx = i; render({ focus: 'cand:' + (i < 0 ? 'none' : i) }); }
@@ -716,6 +785,8 @@
     if (a === 'back') { if (typing) active.blur(); back(); return true; }
     if (a === 'input-enter') {
       if (active.id === 'atitle') research();
+      else if (active.id === 'apath') { const v = active.value; active.blur(); browse(v); }
+      else if (active.id === 'afind') { const row = document.querySelector('.files .file:not([hidden])'); if (row) Input.focusEl(row); }
       else if (active.id === 'mq') modalSearch();
       else active.blur();
       return true;
@@ -761,6 +832,24 @@
     return false;
   };
   Input.onPadChange = () => { syncMode(); render({ keep: true }); };
+  document.addEventListener('input', (e) => {
+    if (e.target.id === 'afind') filterRows(e.target.value);
+    else if (e.target.id === 'apath') S.add.typed = e.target.value;
+  });
+  // Raccourcis de l'explorateur : Ctrl+L (barre de chemin), Alt+flèches, boutons latéraux de la souris
+  const browsing = () => S.screen === 'add' && S.add.step === 'browse' && !S.modal;
+  document.addEventListener('keydown', (e) => {
+    if (!browsing()) return;
+    if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); $('#apath').focus(); $('#apath').select(); }
+    else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); historyStep(-1); }
+    else if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); historyStep(1); }
+    else if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); openParent(); }
+  });
+  document.addEventListener('mouseup', (e) => {
+    if (!browsing() || (e.button !== 3 && e.button !== 4)) return;
+    e.preventDefault();
+    historyStep(e.button === 3 ? -1 : 1);
+  });
   syncMode();
 
   // ---------------------------------------------------------------- démarrage

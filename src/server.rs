@@ -172,16 +172,44 @@ fn fs_roots() -> Vec<Value> {
     entries
 }
 
+/// Chemin tel que tapé ou collé : guillemets de « Copier en tant que chemin », "D:" sans barre.
+fn clean_path(raw: &str) -> String {
+    let p = raw.trim().trim_matches('"').trim();
+    if cfg!(windows) && p.len() == 2 && p.ends_with(':') {
+        return format!("{p}\\");
+    }
+    p.to_string()
+}
+
 /// Contenu d'un dossier : sous-dossiers et programmes, pour choisir un jeu à la manette.
-fn list_fs(path: &str) -> Value {
+/// Si le chemin désigne directement un programme, il est renvoyé dans `file`.
+fn list_fs(raw: &str) -> Result<Value, &'static str> {
+    let path = clean_path(raw);
+    let path = path.as_str();
     if path.is_empty() {
-        return json!({ "path": "", "parent": null, "entries": fs_roots() });
+        return Ok(json!({ "path": "", "parent": null, "entries": fs_roots(), "places": fs_roots() }));
     }
     let dir = std::path::Path::new(path);
+    if !dir.is_dir() {
+        let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        return match () {
+            _ if !dir.exists() => Err("Ce chemin n'existe pas"),
+            _ if is_launchable(dir, &name, false) => Ok(json!({ "file": path })),
+            _ => Err("Ce fichier n'est pas un programme"),
+        };
+    }
     let mut dirs = Vec::new();
     let mut files = Vec::new();
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
+            let meta = e.metadata().ok();
+            // Comme l'Explorateur : les dossiers protégés de Windows (cachés ET système) ne sont pas listés
+            #[cfg(windows)]
+            if meta.as_ref().map_or(false, |m| std::os::windows::fs::MetadataExt::file_attributes(m) & 0x6 == 0x6) {
+                continue;
+            }
+            let modified = meta.as_ref().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+            let size = meta.as_ref().map_or(0, |m| m.len());
             let name = e.file_name().to_string_lossy().to_string();
             if name.starts_with('$') || name.starts_with('.') {
                 continue;
@@ -189,9 +217,9 @@ fn list_fs(path: &str) -> Value {
             let p = e.path();
             let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false) || (e.file_type().map(|t| t.is_symlink()).unwrap_or(false) && p.is_dir());
             if is_launchable(&p, &name, is_dir) {
-                files.push(json!({ "name": name, "path": p.to_string_lossy(), "kind": "exe" }));
+                files.push(json!({ "name": name, "path": p.to_string_lossy(), "kind": "exe", "modified": modified, "size": size }));
             } else if is_dir {
-                dirs.push(json!({ "name": name, "path": p.to_string_lossy(), "kind": "dir" }));
+                dirs.push(json!({ "name": name, "path": p.to_string_lossy(), "kind": "dir", "modified": modified }));
             } else {
                 continue;
             }
@@ -206,7 +234,7 @@ fn list_fs(path: &str) -> Value {
         Some(p) if !p.as_os_str().is_empty() => p.to_string_lossy().to_string(),
         _ => String::new(),
     };
-    json!({ "path": path, "parent": parent, "entries": dirs })
+    Ok(json!({ "path": path, "parent": parent, "entries": dirs, "places": fs_roots() }))
 }
 
 fn err(msg: impl Into<String>) -> Resp {
@@ -225,7 +253,10 @@ fn route(app: &Arc<App>, method: &Method, path: &str, query: &str, body: &str) -
     if *method == Method::Get {
         return match path {
             "/api/state" => ok(serde_json::to_value(app.state()).unwrap_or(Value::Null)),
-            "/api/fs" => ok(list_fs(&query_param(query, "path"))),
+            "/api/fs" => match list_fs(&query_param(query, "path")) {
+                Ok(v) => ok(v),
+                Err(e) => err(e),
+            },
             "/api/ping" => ok(json!({ "ok": true })),
             "/api/battery" => ok(match crate::battery::read() {
                 Some(b) => json!({ "present": true, "percent": b.percent, "charging": b.charging, "plugged": b.plugged }),

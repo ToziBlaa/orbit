@@ -71,9 +71,39 @@ fn levenshtein(a: &[char], b: &[char]) -> usize {
     prev[b.len()]
 }
 
+/// "Grand Theft Auto VI" et "Grand Theft Auto 6" désignent le même jeu.
+fn arabic_numbers(title: &str) -> String {
+    const ROMAN: [&str; 14] = ["ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv"];
+    let words: Vec<String> = title
+        .split(' ')
+        .map(|w| ROMAN.iter().position(|r| *r == w).map_or_else(|| w.to_string(), |i| (i + 2).to_string()))
+        .collect();
+    words.join(" ")
+}
+
+/// Développe un sigle courant en début de titre ("GTA6" -> "Grand Theft Auto 6"). `None` s'il n'y en a pas.
+pub fn expand_title(title: &str) -> Option<String> {
+    const SIGLES: [(&str, &str); 8] = [
+        ("gta", "Grand Theft Auto"),
+        ("rdr", "Red Dead Redemption"),
+        ("cod", "Call of Duty"),
+        ("nfs", "Need for Speed"),
+        ("tlou", "The Last of Us"),
+        ("mgs", "Metal Gear Solid"),
+        ("ff", "Final Fantasy"),
+        ("csgo", "Counter-Strike Global Offensive"),
+    ];
+    let n = normalize(title);
+    let (first, rest) = n.split_once(' ').unwrap_or((&n, ""));
+    // Le numéro est souvent collé au sigle : "gta6", "rdr2"
+    let letters = first.trim_end_matches(|c: char| c.is_ascii_digit());
+    let full = SIGLES.iter().find(|(s, _)| *s == letters)?.1;
+    Some([full, &first[letters.len()..], rest].iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" "))
+}
+
 /// Ressemblance entre deux titres, de 0 à 1.
 pub fn similarity(a: &str, b: &str) -> f32 {
-    let (a, b) = (normalize(a), normalize(b));
+    let (a, b) = (arabic_numbers(&normalize(a)), arabic_numbers(&normalize(b)));
     if a.is_empty() || b.is_empty() {
         return 0.0;
     }
@@ -345,7 +375,7 @@ fn wiki_search(title: &str) -> Vec<Candidate> {
     let q = format!("{title} video game");
     let url = format!(
         "https://en.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch={}&gsrlimit=4\
-         &prop=extracts|pageimages|pageprops&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=600&ppprop=wikibase_item",
+         &prop=extracts|pageimages|pageprops&exintro=1&explaintext=1&exsentences=3&piprop=thumbnail&pithumbsize=600&pilicense=any&ppprop=wikibase_item",
         url_encode(&q)
     );
     let Some(v) = get_json(&url) else { return Vec::new() };
@@ -380,13 +410,13 @@ fn wiki_search(title: &str) -> Vec<Candidate> {
         None
     } else {
         get_json(&format!(
-            "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=labels&languages=fr|en&ids={}",
+            "https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=labels&languages=fr|en|mul&ids={}",
             label_ids.join("|")
         ))
     };
     let label = |id: &str| -> Option<String> {
         let l = labels.as_ref()?.pointer(&format!("/entities/{id}/labels"))?;
-        l.pointer("/fr/value").or_else(|| l.pointer("/en/value"))?.as_str().map(String::from)
+        l.pointer("/fr/value").or_else(|| l.pointer("/en/value")).or_else(|| l.pointer("/mul/value"))?.as_str().map(String::from)
     };
 
     let mut out = Vec::new();
@@ -399,10 +429,11 @@ fn wiki_search(title: &str) -> Vec<Candidate> {
         if genres.is_empty() && developer.is_empty() {
             continue;
         }
+        // Une date "dépréciée" est une ancienne annonce (jeu repoussé) : on l'ignore
         let year = claims
             .get("P577")
             .and_then(|a| a.as_array())
-            .and_then(|a| a.first())
+            .and_then(|a| a.iter().find(|c| c["rank"] != "deprecated"))
             .and_then(|c| c.pointer("/mainsnak/datavalue/value/time")?.as_str().map(String::from))
             .and_then(|t| year_in(&t));
         let page_title = p.get("title").and_then(|t| t.as_str()).unwrap_or("");
@@ -430,6 +461,8 @@ pub fn search(title: &str) -> Vec<Candidate> {
     if normalize(title).len() < 2 {
         return Vec::new();
     }
+    let expanded = expand_title(title);
+    let title = expanded.as_deref().unwrap_or(title);
     let mut all = steam_search(title);
     let best_of = |l: &[Candidate]| l.iter().map(|c| c.score).fold(0.0_f32, f32::max);
     // Steam d'abord, puis le catalogue GOG, puis Wikipédia, tant qu'aucune correspondance n'est assez sûre
@@ -488,7 +521,7 @@ pub fn image_size(b: &[u8]) -> Option<(u32, u32)> {
 
 /// Vrai pour une image nettement plus haute que large (une vraie jaquette, 2:3).
 fn is_portrait(b: &[u8]) -> bool {
-    image_size(b).map_or(false, |(w, h)| w > 0 && h * 100 >= w * 130)
+    image_size(b).map_or(false, |(w, h)| w > 0 && h * 100 >= w * 120)
 }
 
 /// Adresses des images d'un jeu d'après l'API du magasin Steam (sans clé).
@@ -674,6 +707,15 @@ mod tests {
         assert_eq!(clean_title("hollow_knight"), "hollow knight");
         assert_eq!(clean_title("BeamNG.drive"), "BeamNG drive");
         assert_eq!(clean_title("Some.Game.v1.2.3 (GOG)"), "Some Game");
+    }
+
+    #[test]
+    fn developpe_les_sigles_et_les_chiffres_romains() {
+        assert_eq!(expand_title("GTA6").as_deref(), Some("Grand Theft Auto 6"));
+        assert_eq!(expand_title("gta VI").as_deref(), Some("Grand Theft Auto vi"));
+        assert_eq!(expand_title("RDR2").as_deref(), Some("Red Dead Redemption 2"));
+        assert_eq!(expand_title("Portal 2"), None);
+        assert_eq!(similarity("Grand Theft Auto 6", "Grand Theft Auto VI"), 1.0);
     }
 
     #[test]
