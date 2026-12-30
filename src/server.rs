@@ -190,11 +190,12 @@ fn list_fs(raw: &str) -> Result<Value, &'static str> {
         return Ok(json!({ "path": "", "parent": null, "entries": fs_roots(), "places": fs_roots() }));
     }
     let dir = std::path::Path::new(path);
-    if !dir.is_dir() {
+    // Une application macOS est un dossier : un chemin tapé la choisit au lieu d'ouvrir son contenu
+    if !dir.is_dir() || crate::launch::is_app_bundle(dir) {
         let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         return match () {
             _ if !dir.exists() => Err("Ce chemin n'existe pas"),
-            _ if is_launchable(dir, &name, false) => Ok(json!({ "file": path })),
+            _ if is_launchable(dir, &name, dir.is_dir()) => Ok(json!({ "file": path })),
             _ => Err("Ce fichier n'est pas un programme"),
         };
     }

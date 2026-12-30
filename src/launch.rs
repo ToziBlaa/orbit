@@ -60,7 +60,7 @@ pub fn launch(game: &Game) -> Result<Option<Child>, String> {
                 workdir.into()
             };
             // Sous macOS, un jeu est souvent un paquet .app : on le confie à `open`
-            let mut cmd = if cfg!(target_os = "macos") && path.ends_with(".app") {
+            let mut cmd = if is_app_bundle(std::path::Path::new(path)) {
                 let mut c = Command::new("open");
                 c.arg("-W").arg(path);
                 let extra = split_args(args);
@@ -76,5 +76,24 @@ pub fn launch(game: &Game) -> Result<Option<Child>, String> {
             let child = cmd.current_dir(dir).spawn().map_err(|e| format!("impossible de lancer {path} : {e}"))?;
             Ok(Some(child))
         }
+    }
+}
+
+/// Une application macOS (« Jeu.app ») est un dossier, mais se choisit et se lance comme un programme.
+pub fn is_app_bundle(path: &std::path::Path) -> bool {
+    cfg!(target_os = "macos") && path.is_dir() && path.extension().map_or(false, |e| e.eq_ignore_ascii_case("app"))
+}
+
+#[cfg(test)]
+mod tests_app {
+    #[test]
+    fn une_app_macos_est_un_programme() {
+        let base = std::env::temp_dir().join(format!("orbit-app-{}", std::process::id()));
+        let app = base.join("Mon Jeu.app");
+        std::fs::create_dir_all(&app).unwrap();
+        assert_eq!(super::is_app_bundle(&app), cfg!(target_os = "macos"));
+        assert!(!super::is_app_bundle(&base));
+        std::fs::remove_dir(&app).unwrap();
+        std::fs::remove_dir(&base).unwrap();
     }
 }

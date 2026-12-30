@@ -436,7 +436,8 @@ impl App {
 
     /// Ajoute (ou met à jour) un jeu à partir de son exécutable.
     pub fn add_custom(&self, path: &str, title: &str, args: &str, cand: Option<Candidate>) -> Result<Game, String> {
-        if !std::path::Path::new(path).is_file() {
+        let p = std::path::Path::new(path);
+        if !p.is_file() && !crate::launch::is_app_bundle(p) {
             return Err("ce fichier n'existe pas".into());
         }
         let id = format!("custom:{:016x}", fnv(path));
