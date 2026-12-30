@@ -522,10 +522,15 @@
     if (!st) return;
     Sound.enabled = st.settings.sounds !== false;
     Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, update: st.update, update_checking: st.update_checking, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found, ubisoft_found: st.ubisoft_found, gog_found: st.gog_found, ea_found: st.ea_found, heroic_found: st.heroic_found, lutris_found: st.lutris_found, igdb: st.igdb || S.igdb });
+    const announce = S.update.ready && !S.updateAnnounced;
     if (force || before !== signature()) {
       // On ne remplace pas ce que l'utilisateur est en train de taper
       const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
       if (!typing) render({ keep: true });
+    }
+    if (announce) {
+      S.updateAnnounced = true;
+      toast(`La version ${S.update.latest} est prête : elle s'installera au prochain lancement`, 8000);
     }
   }
 
@@ -912,6 +917,8 @@
     S.scanning = true;
     render({ keep: true });
     pollUntilIdle();
+    // La recherche de mise à jour ne part que quelques secondes après l'ouverture : on revient voir
+    setTimeout(pollUntilIdle, 6500);
     startFromHash();
   })();
 
