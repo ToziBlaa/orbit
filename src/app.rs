@@ -54,6 +54,17 @@ fn needs_gog_art(g: &Game) -> bool {
     g.source == "gog" && g.meta.provider != "gog" && !g.meta.art.cover
 }
 
+/// Lit un fichier de données. S'il est illisible (abîmé, ou écrit par une version plus récente), on en garde
+/// une copie avant de repartir de zéro : il serait sinon écrasé à la prochaine sauvegarde.
+fn read_or_keep<T: serde::de::DeserializeOwned + Default>(path: &std::path::Path) -> T {
+    let Ok(bytes) = std::fs::read(path) else { return T::default() };
+    serde_json::from_slice(&bytes).unwrap_or_else(|_| {
+        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let _ = std::fs::write(path.with_file_name(format!("{name}.illisible-{}", paths::now())), &bytes);
+        T::default()
+    })
+}
+
 fn fnv(s: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in s.to_lowercase().bytes() {
@@ -65,14 +76,8 @@ fn fnv(s: &str) -> u64 {
 
 impl App {
     pub fn new() -> Arc<App> {
-        let lib = std::fs::read_to_string(paths::library_file())
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
-        let mut settings: crate::model::Settings = std::fs::read_to_string(paths::settings_file())
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
+        let lib = read_or_keep(&paths::library_file());
+        let mut settings: crate::model::Settings = read_or_keep(&paths::settings_file());
         // Avant la version 2, le plein écran était le réglage par défaut (jamais un choix) : on repart en fenêtré
         if settings.v < crate::model::SETTINGS_VERSION {
             settings.fullscreen = false;
@@ -495,5 +500,26 @@ impl App {
             None => self.game(&id),
         }
         .ok_or_else(|| "ajout impossible".to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests_donnees {
+    #[test]
+    fn un_fichier_illisible_est_garde_de_cote() {
+        let dir = std::env::temp_dir().join(format!("orbit-donnees-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("library.json");
+        std::fs::write(&file, "{ abîmé").unwrap();
+        let v: Vec<u32> = super::read_or_keep(&file);
+        assert!(v.is_empty());
+        let kept: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.to_string_lossy().contains("library.json.illisible-"))
+            .collect();
+        assert_eq!(std::fs::read_to_string(&kept[0]).unwrap(), "{ abîmé");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
