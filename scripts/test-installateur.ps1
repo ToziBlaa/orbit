@@ -18,9 +18,15 @@ Assert-Ok (Test-Path "$dir\uninstall.exe") 'desinstallateur present'
 Assert-Ok (Test-Path $shortcut) 'raccourci dans le menu Demarrer'
 Assert-Ok (Test-Path $entry) 'inscrit dans les applications installees'
 
-$app = Start-Process -FilePath "$dir\orbit.exe" -PassThru
+$log = Join-Path $env:TEMP 'orbit-essai.log'
+$app = Start-Process -FilePath "$dir\orbit.exe" -PassThru -RedirectStandardError $log
 Start-Sleep -Seconds 20
 Assert-Ok (-not $app.HasExited) 'la version installee demarre et reste ouverte'
+# L'interface cree le dossier en lancant sa premiere analyse : la machine de la CI peut etre lente
+foreach ($i in 1..60) { if (Test-Path "$dir\data") { Write-Host "donnees apres $(20 + $i) s"; break }; Start-Sleep -Seconds 1 }
+Write-Host '--- journal du programme'
+Get-Content $log -ErrorAction SilentlyContinue
+Write-Host '--- fin du journal'
 Assert-Ok (Test-Path "$dir\data") 'donnees ecrites a cote du programme (mise a jour possible)'
 Stop-Process -Id $app.Id -Force
 $app.WaitForExit()

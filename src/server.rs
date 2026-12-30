@@ -377,7 +377,9 @@ fn from_orbit(host: Option<&str>, origin: Option<&str>, port: u16) -> bool {
 
 fn handle(app: Arc<App>, mut req: Request, port: u16) {
     let value = |name: &'static str| req.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.to_string());
-    if !from_orbit(value("Host").as_deref(), value("Origin").as_deref(), port) {
+    let (host, origin) = (value("Host"), value("Origin"));
+    if !from_orbit(host.as_deref(), origin.as_deref(), port) {
+        eprintln!("requête refusée : {} {} (Host {host:?}, Origin {origin:?})", req.method(), req.url());
         let _ = req.respond(Response::from_string("refusé").with_status_code(403));
         return;
     }
