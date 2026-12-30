@@ -75,11 +75,14 @@ Les versions précompilées sont sur la page [Releases](https://github.com/ToziB
 
 | Système | Fichier | Remarque |
 | --- | --- | --- |
-| Windows 10 / 11 | `Orbit-windows-x64.exe` | Programme unique, à lancer directement. Windows SmartScreen peut avertir : le programme n'est pas signé. |
+| Windows 10 / 11, installateur | `Orbit-windows-x64-setup.exe` | Installe pour l'utilisateur courant, sans droits administrateur, avec raccourci et désinstallation. La bibliothèque est conservée à la désinstallation. |
+| Windows 10 / 11, portable | `Orbit-windows-x64.exe` | Programme unique, à lancer directement. |
 | Ubuntu, Debian et dérivés | `Orbit-linux-amd64.deb` | `sudo apt install ./Orbit-linux-amd64.deb` |
 | Linux (toutes distributions) | `Orbit-linux-x86_64.AppImage` | `chmod +x` puis lancer. Se met à jour tout seul. |
 | Arch Linux | `Orbit-linux-arch-x86_64.pkg.tar.zst` | `sudo pacman -U` sur le fichier, ou `makepkg -si` avec `packaging/arch/PKGBUILD`. |
 | macOS (expérimental) | `Orbit-macos-apple-silicon.dmg` (M1 et plus récents) ou `Orbit-macos-intel.dmg` | Non signé : clic droit puis Ouvrir, ou `xattr -cr /Applications/Orbit.app`. Jamais testé sur un vrai Mac. |
+
+Les fichiers Windows ne sont pas signés : SmartScreen peut avertir au premier lancement (« Informations complémentaires », puis « Exécuter quand même »).
 
 Sous Windows et en AppImage, Orbit se met à jour seul : il cherche une nouvelle version au démarrage, la télécharge, vérifie son empreinte et l'installe au lancement suivant. Pour les autres formats il prévient et ouvre la page de téléchargement. Réglages : « Mises à jour automatiques » et « Rechercher des mises à jour ».
 

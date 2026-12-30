@@ -32,6 +32,17 @@ jobs:
         run: |
           mkdir out
           cp target/release/orbit.exe out/Orbit-windows-x64.exe
+      # Après la copie ci-dessus : cette étape recompile orbit.exe pour l'emballer
+      - name: Outil de paquetage
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Installateur
+        run: cargo tauri build --bundles nsis
+      - name: Essai de l'installateur
+        shell: pwsh
+        run: |
+          $setup = (Get-Item target/release/bundle/nsis/*-setup.exe).FullName
+          ./scripts/test-installateur.ps1 -Setup $setup
+          Copy-Item $setup out/Orbit-windows-x64-setup.exe
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: out/* }
 

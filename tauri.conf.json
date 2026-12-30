@@ -6,11 +6,12 @@
   "app": { "windows": [], "security": { "csp": null } },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage", "dmg", "app"],
+    "targets": ["deb", "appimage", "dmg", "app", "nsis"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "category": "Game",
     "shortDescription": "Launcher de jeux plein écran, 100 % manette",
     "longDescription": "Réunit les jeux Steam, Epic et personnels dans une bibliothèque sobre, utilisable entièrement à la manette, avec les informations des jeux retrouvées par leur titre.",
-    "macOS": { "minimumSystemVersion": "11.0", "signingIdentity": "-" }
+    "macOS": { "minimumSystemVersion": "11.0", "signingIdentity": "-" },
+    "windows": { "nsis": { "languages": ["French"], "installerIcon": "icons/icon.ico" } }
   }
 }
