@@ -135,6 +135,8 @@
   Input.move = move;
 
   function fire(action) {
+    // Pendant l'animation d'ouverture, le premier bouton la passe sans rien déclencher dessous
+    if (window.Splash && Splash.active()) { Splash.skip(); return; }
     if (['up', 'down', 'left', 'right'].includes(action)) {
       if (Input.onAction(action)) return;
       move(action);

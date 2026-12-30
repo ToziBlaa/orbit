@@ -102,6 +102,9 @@ pub struct Settings {
     /// Petits sons dans l'interface
     #[serde(default = "yes")]
     pub sounds: bool,
+    /// Animation du logo à l'ouverture
+    #[serde(default = "yes")]
+    pub splash: bool,
 }
 
 /// 1 : plein écran par défaut ; 2 : fenêtré par défaut.
@@ -113,7 +116,7 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { fullscreen: false, v: SETTINGS_VERSION, auto_update: true, sounds: true }
+        Settings { fullscreen: false, v: SETTINGS_VERSION, auto_update: true, sounds: true, splash: true }
     }
 }
 

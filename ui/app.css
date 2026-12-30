@@ -294,6 +294,9 @@ body:not(.padmode) #screen { padding-bottom: 28px; }
 .hero { position: static; flex: none; height: 400px; align-items: flex-start; padding-top: 48px; }
 .hero .txt { position: relative; z-index: 2; flex: none; max-width: 600px; }
 .hero h1 { font-size: 76px; }
+/* un titre long rétrécit (et laisse 2 lignes au résumé) pour ne pas passer sous la rangée « Reprendre » */
+.hero h1.long { font-size: 52px; line-height: 1.04; }
+.hero h1.long + p.desc { -webkit-line-clamp: 2; }
 .hero .art { position: absolute; z-index: 0; top: 0; right: 0; width: 70%; max-width: none; height: 600px; aspect-ratio: auto; border-radius: 0;
   -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 52%), linear-gradient(0deg, transparent 0, #000 48%);
   -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent 0, #000 52%), linear-gradient(0deg, transparent 0, #000 48%); mask-composite: intersect; }
@@ -402,7 +405,7 @@ img, svg { -webkit-user-drag: none; user-drag: none; }
 
 /* ---- ajout : explorateur de fichiers ---- */
 .xbar { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
-.xbar .nav { width: 44px; height: 44px; flex: none; border-radius: 10px; border: 1px solid var(--line); font-size: 18px; }
+.xbar .nav { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 10px; border: 1px solid var(--line); font-size: 18px; }
 .xbar .nav:hover:not(:disabled) { background: rgba(255, 255, 255, .09); }
 .xbar .nav:disabled { opacity: .3; }
 .xbar .inp { margin-top: 0; height: 44px; font-size: 15px; }
@@ -429,3 +432,17 @@ img, svg { -webkit-user-drag: none; user-drag: none; }
 .xlist .sz { width: 72px; text-align: right; }
 .files .empty { color: var(--mut2); padding: 20px; }
 @media (max-width: 900px) { .places, .xlist .dt, .xlist .ty { display: none; } .xbar .find { width: 160px; } }
+
+/* ---------- animation d'ouverture ---------- */
+#splash { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; gap: 24px; background: var(--bg); color: #f2f2f0; transition: opacity .35s ease; }
+#splash svg { width: 104px; height: 104px; overflow: visible; }
+#splash .wm { font-size: 52px; font-weight: 700; letter-spacing: -.03em; }
+#splash .hx, #splash .tr, #splash .orb, #splash .wm { opacity: 0; }
+#splash .hx, #splash .tr, #splash .orb { transform-origin: 170px 170px; }
+#splash.play .orb { animation: splash-orbit 1.2s cubic-bezier(.5, 0, .3, 1) forwards; }
+#splash.play .hx, #splash.play .tr { animation: splash-logo .9s .35s cubic-bezier(.3, 0, .2, 1) forwards; }
+#splash.play .wm { animation: splash-name .45s 1.1s ease forwards; }
+#splash.out { opacity: 0; pointer-events: none; }
+@keyframes splash-orbit { 0% { opacity: 0; transform: rotate(0); } 12% { opacity: 1; } 82% { opacity: 1; transform: rotate(360deg); } 100% { opacity: 0; transform: rotate(360deg) scale(.2); } }
+@keyframes splash-logo { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: scale(1); } }
+@keyframes splash-name { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }

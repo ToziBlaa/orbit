@@ -114,6 +114,11 @@ impl App {
         self.save_settings();
     }
 
+    pub fn set_splash(&self, on: bool) {
+        self.settings.lock().unwrap().splash = on;
+        self.save_settings();
+    }
+
     pub fn set_auto_update(&self, on: bool) {
         self.settings.lock().unwrap().auto_update = on;
         self.save_settings();

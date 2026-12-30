@@ -332,6 +332,10 @@ fn route(app: &Arc<App>, method: &Method, path: &str, query: &str, body: &str) -
             app.set_sounds(b.get("on").and_then(|v| v.as_bool()).unwrap_or(true));
             ok(json!({ "ok": true }))
         }
+        "/api/splash" => {
+            app.set_splash(b.get("on").and_then(|v| v.as_bool()).unwrap_or(true));
+            ok(json!({ "ok": true }))
+        }
         "/api/autoupdate" => {
             app.set_auto_update(b.get("on").and_then(|v| v.as_bool()).unwrap_or(true));
             ok(json!({ "ok": true }))

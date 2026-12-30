@@ -184,7 +184,7 @@
   // -- accueil
   function heroHTML(g) {
     return `<div class="txt"><div class="eyebrow">${esc(SRC_NAME[g.source])} · ${esc(genres(g))}</div>
-      <h1>${esc(g.title)}</h1>
+      <h1 class="${g.title.length > 14 ? 'long' : ''}">${esc(g.title)}</h1>
       <p class="desc">${esc(dec(g.meta.description) || 'Pas encore de description pour ce jeu.')}</p>
       <div class="acts"><button class="btn primary glyph" tabindex="-1" data-k="hero:play" data-act="play" data-id="${esc(g.id)}">${G('confirm', 28)}Jouer</button>
       <button class="btn glyph" tabindex="-1" data-k="hero:detail" data-act="detail" data-id="${esc(g.id)}">${G('x', 28)}Détails</button></div>
@@ -408,6 +408,7 @@
     const display = [
       `<button class="setrow f" data-k="s:fs" data-autofocus data-act="fullscreen">Plein écran${sw(S.settings.fullscreen)}</button>`,
       `<button class="setrow f" data-k="s:sounds" data-act="sounds">Sons de l'interface${sw(S.settings.sounds)}</button>`,
+      `<button class="setrow f" data-k="s:splash" data-act="splash">Animation d'ouverture${sw(S.settings.splash !== false)}</button>`,
       `<button class="setrow f" data-k="s:keys" data-act="keys">Afficher les raccourcis${sw(S.showKeys !== false)}</button>`,
     ];
     const updates = [
@@ -660,7 +661,7 @@
     const el = e.target.closest('[data-act]');
     if (!el) return;
     const d = el.dataset;
-    if (!['play', 'back', 'go', 'card', 'detail', 'fullscreen', 'sounds', 'autoupdate'].includes(d.act)) Sound.play('confirm');
+    if (!['play', 'back', 'go', 'card', 'detail', 'fullscreen', 'sounds', 'splash', 'autoupdate'].includes(d.act)) Sound.play('confirm');
     switch (d.act) {
       case 'go': go(d.to); break;
       case 'back': back(); break;
@@ -700,6 +701,7 @@
       case 'm-search': modalSearch(); break;
       case 'fullscreen': Sound.play(S.settings.fullscreen ? 'off' : 'on'); toggleFullscreen(); break;
       case 'sounds': S.settings.sounds = !S.settings.sounds; Sound.enabled = S.settings.sounds; Sound.play(S.settings.sounds ? 'on' : 'off'); api('/api/sounds', { on: S.settings.sounds }); render({ keep: true }); break;
+      case 'splash': S.settings.splash = S.settings.splash === false; Sound.play(S.settings.splash ? 'on' : 'off'); api('/api/splash', { on: S.settings.splash }); render({ keep: true }); break;
       case 'keys': S.showKeys = !(S.showKeys !== false); Sound.play(S.showKeys ? 'on' : 'off'); render({ keep: true }); break;
       case 'quit': api('/api/quit', {}); break;
       case 'autoupdate': Sound.play(S.settings.auto_update ? 'off' : 'on'); S.settings.auto_update = !S.settings.auto_update; api('/api/autoupdate', { on: S.settings.auto_update }); render({ keep: true }); break;
@@ -875,6 +877,7 @@
     render();
     pollBattery();
     await refresh(true);
+    Splash.start(!location.hash && !!S.settings && S.settings.splash !== false);
     await api('/api/scan', {});
     S.scanning = true;
     render({ keep: true });
