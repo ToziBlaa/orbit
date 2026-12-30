@@ -1,9 +1,10 @@
-//! Détection des métadonnées par titre, uniquement avec des sources ouvertes (aucune clé, aucun compte) :
+//! Détection des métadonnées par titre. Par défaut, uniquement des sources ouvertes (aucune clé, aucun compte) :
 //! - le magasin Steam (recherche + fiche, jaquettes sur le CDN de Steam) ;
-//! - Wikipédia + Wikidata en repli pour ce qui n'est pas sur Steam.
+//! - Wikipédia + Wikidata en repli pour ce qui n'est pas sur Steam ;
+//! - IGDB en plus, seulement si l'utilisateur a saisi ses identifiants (voir `igdb.rs`).
 
 use crate::model::{Art, Candidate, Game, Launch, Meta, ART_VERSION};
-use crate::{paths, steam};
+use crate::{igdb, paths, steam};
 use serde_json::Value;
 use std::time::Duration;
 
@@ -465,7 +466,10 @@ pub fn search(title: &str) -> Vec<Candidate> {
     let title = expanded.as_deref().unwrap_or(title);
     let mut all = steam_search(title);
     let best_of = |l: &[Candidate]| l.iter().map(|c| c.score).fold(0.0_f32, f32::max);
-    // Steam d'abord, puis le catalogue GOG, puis Wikipédia, tant qu'aucune correspondance n'est assez sûre
+    // Steam d'abord, puis IGDB (s'il est configuré), le catalogue GOG et Wikipédia, tant qu'aucune correspondance n'est assez sûre
+    if best_of(&all) < 0.8 {
+        all.extend(igdb::search(title));
+    }
     if best_of(&all) < 0.8 {
         all.extend(gog_search(title));
     }
@@ -618,9 +622,28 @@ pub fn steam_candidate(appid: u64) -> Option<Candidate> {
     steam_details(appid)
 }
 
+/// Les fiches d'IGDB sont en anglais : on reprend le texte français de Wikipédia quand le jeu y est.
+fn in_french(c: &Candidate) -> Candidate {
+    let mut out = c.clone();
+    if let Some(w) = wiki_search(&c.title).into_iter().find(|w| w.score >= 0.85 && !w.description.is_empty()) {
+        out.description = w.description;
+        if !w.genres.is_empty() {
+            out.genres = w.genres;
+        }
+    }
+    out
+}
+
 /// Applique un résultat de recherche à un jeu : informations et images.
 pub fn apply(game: &mut Game, c: &Candidate) {
     // Une fiche GOG trouvée par recherche n'a pas de description : on la complète avec la fiche détaillée
+    let translated;
+    let c = if c.provider == "igdb" {
+        translated = in_french(c);
+        &translated
+    } else {
+        c
+    };
     let completed;
     let c = if c.provider == "gog" && (c.description.is_empty() || c.header_image.is_empty()) {
         match gog_candidate(&c.id) {
@@ -640,7 +663,7 @@ pub fn apply(game: &mut Game, c: &Candidate) {
     };
     let art = match c.provider.as_str() {
         "steam" => c.id.parse::<u64>().map(|id| download_steam_art(&game.id, id, &c.header_image)).unwrap_or_default(),
-        "gog" => {
+        "gog" | "igdb" => {
             let image = |url: &str| (!url.is_empty()).then(|| get_bytes(url)).flatten().filter(|b| image_size(b).is_some());
             let cover = image(&c.header_image);
             let portrait = cover.as_deref().map_or(false, is_portrait);

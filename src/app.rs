@@ -1,7 +1,7 @@
 //! État du launcher : bibliothèque, réglages, analyse des jeux installés.
 
 use crate::model::*;
-use crate::{epic, heroic, launch, lutris, meta, paths, steam, stores, updater};
+use crate::{epic, heroic, igdb, launch, lutris, meta, paths, steam, stores, updater};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
@@ -46,6 +46,7 @@ pub struct StateView {
     lutris_found: bool,
     update: updater::UpdateInfo,
     update_checking: bool,
+    igdb: igdb::Status,
 }
 
 /// Vrai pour un jeu GOG qui n'a pas de jaquette et dont la fiche ne vient pas de GOG.
@@ -112,6 +113,27 @@ impl App {
     pub fn set_sounds(&self, on: bool) {
         self.settings.lock().unwrap().sounds = on;
         self.save_settings();
+    }
+
+    /// Enregistre les identifiants IGDB après les avoir vérifiés ; deux champs vides les retirent.
+    pub fn set_igdb(self: &Arc<Self>, client_id: &str, client_secret: &str) -> Result<(), String> {
+        let keys = igdb::Keys { client_id: client_id.trim().into(), client_secret: client_secret.trim().into() };
+        if keys.client_id.is_empty() && keys.client_secret.is_empty() {
+            igdb::clear();
+            return Ok(());
+        }
+        if keys.client_id.is_empty() || keys.client_secret.is_empty() {
+            return Err("il faut le Client ID et le Client Secret".into());
+        }
+        igdb::check(&keys)?;
+        igdb::save(&keys)?;
+        // Les jeux restés sans résultat méritent un nouvel essai avec cette source
+        for g in self.lib.lock().unwrap().games.iter_mut().filter(|g| g.meta.provider == "none") {
+            g.meta.provider.clear();
+        }
+        self.save();
+        self.enrich_missing();
+        Ok(())
     }
 
     pub fn set_splash(&self, on: bool) {
@@ -221,6 +243,7 @@ impl App {
             settings: self.settings(),
             update: self.update.lock().unwrap().clone(),
             update_checking: self.update_checking.load(Ordering::Relaxed),
+            igdb: igdb::status(),
             steam_found: steam::steam_root().is_some(),
             epic_found: epic::installed(),
             ubisoft_found: stores::ubisoft_installed(),

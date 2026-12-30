@@ -14,6 +14,7 @@
     filter: 'all', sort: 'recent', query: '',
     add: newAdd(),
     modal: null,
+    igdb: { configured: false, client_id: '' }, igdbForm: { id: '', secret: '', busy: false },
   };
   const SOURCES = [['all', 'Tous les jeux'], ['steam', 'Steam'], ['epic', 'Epic Games'], ['ubisoft', 'Ubisoft Connect'], ['gog', 'GOG Galaxy'], ['ea', 'EA app'], ['heroic', 'Heroic'], ['lutris', 'Lutris'], ['custom', 'Personnalisés']];
   // Ces deux sources n'apparaissent dans la liste que si elles contiennent des jeux
@@ -427,11 +428,20 @@
       ...(S.heroic_found ? ['<div class="setrow info">Heroic<span class="d ok">détecté</span></div>'] : []),
       ...(S.lutris_found ? ['<div class="setrow info">Lutris<span class="d ok">détecté</span></div>'] : []),
     ];
+    // IGDB : facultatif, avec les identifiants de l'utilisateur (le secret n'est jamais renvoyé à l'écran)
+    const f = S.igdbForm;
+    const igdb = S.igdb.configured
+      ? [`<div class="setrow info">Identifiants enregistrés<span class="d ok">actif</span></div>`,
+        `<button class="setrow f" data-k="s:igdb-x" data-act="igdb-remove">Retirer mes identifiants</button>`]
+      : [`<p class="about sgnote">Une source de jaquettes en plus, avec ton propre compte. Crée une application sur dev.twitch.tv/console/apps, puis colle ses deux identifiants.</p>`,
+        `<input class="inp f igdb" data-k="s:igdb-id" id="igdb-id" type="text" value="${esc(f.id)}" placeholder="Client ID" aria-label="Client ID" autocomplete="off" spellcheck="false">`,
+        `<input class="inp f igdb" data-k="s:igdb-secret" id="igdb-secret" type="password" value="${esc(f.secret)}" placeholder="Client Secret" aria-label="Client Secret" autocomplete="off">`,
+        `<button class="setrow f" data-k="s:igdb-ok" data-act="igdb-save">Enregistrer<span class="d">${f.busy ? 'Vérification…' : ''}</span></button>`];
     const grp = (t, l) => `<div class="sgrp"><h2>${t}</h2>${l.join('')}</div>`;
     const right = (S.showKeys !== false ? shortcutsHTML() : '')
-      + `<p class="about">Orbit ${esc(u.current)} · informations des jeux : magasin Steam, catalogue GOG et Wikipédia, sans compte ni clé.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers et le registre de tes lanceurs.</p>`;
+      + `<p class="about">Orbit ${esc(u.current)} · informations des jeux : magasin Steam, catalogue GOG et Wikipédia, sans compte ni clé${S.igdb.configured ? ', et IGDB avec tes identifiants' : ''}.<br>Rien n'est modifié dans tes jeux : Orbit lit seulement les dossiers et le registre de tes lanceurs.</p>`;
     return `<div class="settings" data-scroll="settings"><h1>Réglages</h1>
-      <div class="scols"><div class="scol">${grp('Affichage', display)}${grp('Mises à jour', updates)}${grp('Bibliothèque', lib)}<div class="sgrp"><button class="setrow f quit" data-k="s:quit" data-act="quit">Quitter Orbit</button></div></div>
+      <div class="scols"><div class="scol">${grp('Affichage', display)}${grp('Mises à jour', updates)}${grp('Bibliothèque', lib)}${grp('IGDB (facultatif)', igdb)}<div class="sgrp"><button class="setrow f quit" data-k="s:quit" data-act="quit">Quitter Orbit</button></div></div>
       <div class="scol right">${right}</div></div></div>`;
   }
 
@@ -469,7 +479,9 @@
     const key = !(opts && opts.fresh) && document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
     const scrolls = {};
     app.querySelectorAll('[data-scroll]').forEach((el) => { scrolls[el.dataset.scroll] = [el.scrollLeft, el.scrollTop]; });
+    const shown = $('#toast.show'); // un message affiché ne disparaît pas quand l'écran se redessine
     app.innerHTML = `${topHTML()}<main id="screen">${screenHTML()}</main>${footHTML()}<div id="modal" class="${S.modal ? 'show' : ''}">${modalHTML()}</div><div id="toast"></div>`;
+    if (shown) $('#toast').replaceWith(shown);
     restoreHold();
     if (S._shown !== S.screen) { // on n'anime qu'un changement d'écran, pas chaque rafraîchissement
       S._shown = S.screen;
@@ -491,12 +503,25 @@
   function signature() {
     return JSON.stringify([S.scanning, S.enriching, S.update, S.update_checking, S.games.map((g) => [g.id, g.title, g.favorite, g.last_played, g.play_seconds, g.meta.provider, g.meta.provider_id, g.meta.art])]);
   }
+  async function saveIgdb() {
+    const f = S.igdbForm;
+    if (f.busy) return;
+    if (!f.id.trim() || !f.secret.trim()) { toast('Il faut le Client ID et le Client Secret'); return; }
+    f.busy = true; render({ keep: true });
+    const r = await api('/api/igdb', { client_id: f.id, client_secret: f.secret });
+    f.busy = false;
+    if (!r) { render({ keep: true }); return; }
+    S.igdbForm = { id: '', secret: '', busy: false };
+    toast('IGDB activé');
+    await refresh(true);
+    pollUntilIdle();
+  }
   async function refresh(force) {
     const before = signature();
     const st = await api('/api/state');
     if (!st) return;
     Sound.enabled = st.settings.sounds !== false;
-    Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, update: st.update, update_checking: st.update_checking, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found, ubisoft_found: st.ubisoft_found, gog_found: st.gog_found, ea_found: st.ea_found, heroic_found: st.heroic_found, lutris_found: st.lutris_found });
+    Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, update: st.update, update_checking: st.update_checking, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found, ubisoft_found: st.ubisoft_found, gog_found: st.gog_found, ea_found: st.ea_found, heroic_found: st.heroic_found, lutris_found: st.lutris_found, igdb: st.igdb || S.igdb });
     if (force || before !== signature()) {
       // On ne remplace pas ce que l'utilisateur est en train de taper
       const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
@@ -697,7 +722,9 @@
       case 'redetect': redetect(d.id); break;
       case 'remove': S.modal = { type: 'confirm', title: 'Retirer ce jeu ?', text: "Il disparaît de la bibliothèque d'Orbit. Les fichiers du jeu ne sont pas touchés.", id: d.id }; render(); break;
       case 'm-no': S.modal = null; render({ keep: true }); break;
-      case 'm-yes': { const id = S.modal.id; S.modal = null; api('/api/remove', { id }).then(() => { S.screen = 'library'; S.sel = null; refresh(true); }); break; }
+      case 'igdb-save': saveIgdb(); break;
+      case 'igdb-remove': S.modal = { type: 'confirm', title: 'Retirer les identifiants IGDB ?', text: 'Les informations déjà récupérées restent. Le Client Secret sera à coller de nouveau pour réactiver IGDB.', igdb: true }; render(); break;
+      case 'm-yes': if (S.modal.igdb) { S.modal = null; api('/api/igdb', { client_id: '', client_secret: '' }).then(() => refresh(true)); break; } { const id = S.modal.id; S.modal = null; api('/api/remove', { id }).then(() => { S.screen = 'library'; S.sel = null; refresh(true); }); break; }
       case 'm-search': modalSearch(); break;
       case 'fullscreen': Sound.play(S.settings.fullscreen ? 'off' : 'on'); toggleFullscreen(); break;
       case 'sounds': S.settings.sounds = !S.settings.sounds; Sound.enabled = S.settings.sounds; Sound.play(S.settings.sounds ? 'on' : 'off'); api('/api/sounds', { on: S.settings.sounds }); render({ keep: true }); break;
@@ -737,6 +764,8 @@
   document.addEventListener('contextmenu', (e) => { if (!(e.target.tagName === 'INPUT')) e.preventDefault(); });
   document.addEventListener('input', (e) => {
     if (e.target.id === 'search') { S.query = e.target.value; refreshGrid(); }
+    if (e.target.id === 'igdb-id') S.igdbForm.id = e.target.value;
+    if (e.target.id === 'igdb-secret') S.igdbForm.secret = e.target.value;
     if (e.target.id === 'args' && S.detail) { clearTimeout(S._argsT); S._argsT = setTimeout(() => api('/api/edit', { id: S.detail, args: e.target.value }), 500); }
   });
   document.addEventListener('mousedown', (e) => {
@@ -790,6 +819,7 @@
       else if (active.id === 'apath') { const v = active.value; active.blur(); browse(v); }
       else if (active.id === 'afind') { const row = document.querySelector('.files .file:not([hidden])'); if (row) Input.focusEl(row); }
       else if (active.id === 'mq') modalSearch();
+      else if (active.id === 'igdb-id' || active.id === 'igdb-secret') saveIgdb();
       else active.blur();
       return true;
     }

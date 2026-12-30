@@ -5,7 +5,7 @@
 # Orbit
 
 **Un launcher de jeux sobre, pilotable à la manette, au clavier ou à la souris.**
-Steam, Epic, Ubisoft Connect, GOG Galaxy, l'app EA, Heroic, Lutris et les jeux perso au même endroit, avec leurs infos retrouvées automatiquement à partir du titre. Aucun compte, aucune clé d'API.
+Steam, Epic, Ubisoft Connect, GOG Galaxy, l'app EA, Heroic, Lutris et les jeux perso au même endroit, avec leurs infos retrouvées automatiquement à partir du titre. Aucun compte ni clé d'API n'est nécessaire ; IGDB peut être activé en option.
 
 ![Licence MIT](https://img.shields.io/badge/licence-MIT-white?style=flat-square)
 ![Rust](https://img.shields.io/badge/Rust-2021-white?style=flat-square&logo=rust&logoColor=black)
@@ -31,7 +31,7 @@ Les launchers de chaque boutique ont leur propre interface, rarement pensée pou
 - **Raccourcis** listés dans les réglages ; les symboles de touches ne s'affichent qu'avec une manette.
 - **Symboles de boutons adaptés** : Xbox, PlayStation, Switch ou Steam Controller détectés tout seuls, affichés en blanc.
 - **Infos retrouvées par le titre** : genre, éditeur, année, description, jaquette et bannière.
-- **Sans clé, sans compte** : les sources sont ouvertes, il se partage sans rien configurer.
+- **Sans clé, sans compte** : les sources par défaut sont ouvertes, il se partage sans rien configurer. IGDB s'ajoute en option avec ses propres identifiants.
 - **Lecture seule** : Orbit lit les dossiers de Steam et d'Epic et le registre d'Ubisoft Connect et de GOG et les dossiers de l'app EA, il ne modifie jamais les jeux.
 
 ## Aperçu
@@ -59,7 +59,7 @@ Les launchers de chaque boutique ont leur propre interface, rarement pensée pou
 
 ## Comment sont trouvées les informations
 
-Orbit n'utilise que des sources sans clé :
+Par défaut, Orbit n'utilise que des sources sans clé :
 
 1. **Magasin Steam** : recherche par titre, fiche détaillée en français, jaquettes et bannières du serveur d'images de Steam.
 2. **Le catalogue de GOG** (API publique, sans compte) pour les jeux absents de Steam : jaquette verticale, bannière, développeur, année, genres.
@@ -67,7 +67,13 @@ Orbit n'utilise que des sources sans clé :
 
 Pour chaque jeu, plusieurs correspondances sont proposées avec un pourcentage de confiance (distance d'édition et recouvrement de mots). Le titre peut être validé ou corrigé, rien n'est imposé. Pour les jeux Steam et Epic, le titre vient directement de la boutique.
 
-> Orbit n'envoie que le titre du jeu à ces services, jamais d'information sur l'utilisateur ou sur sa machine.
+### IGDB (facultatif)
+
+[IGDB](https://api-docs.igdb.com/) complète les jaquettes et les bannières, notamment pour les jeux absents de Steam. Il demande un compte Twitch avec double authentification : créer une application sur [dev.twitch.tv/console/apps](https://dev.twitch.tv/console/apps), puis coller son Client ID et son Client Secret dans **Réglages > IGDB**. Leur usage est gratuit à titre non commercial.
+
+Les identifiants sont enregistrés en clair dans `igdb.json`, dans le dossier des données, et ne sont envoyés qu'à Twitch et IGDB. Ils suivent ce dossier s'il est copié.
+
+> Orbit n'envoie que le titre du jeu à ces services, jamais d'information sur l'utilisateur ou sur sa machine. Seuls les identifiants IGDB, s'ils sont saisis, sont transmis à Twitch et IGDB.
 
 ## Installation
 

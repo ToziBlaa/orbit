@@ -354,6 +354,8 @@ dl.kv { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--line); }
 .scol { flex: 1.1; min-width: 0; }
 .scol.right { flex: 1; }
 .sgrp { margin-bottom: 26px; }
+.sgrp .sgnote { margin: 0 0 10px; }
+.sgrp .inp.igdb { display: block; margin: 0 0 6px; height: 58px; background: var(--surf); border: 1px solid var(--line); padding: 0 22px; }
 .sgrp h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--mut); }
 .setrow { min-height: 58px; margin-bottom: 6px; background: var(--surf); border: 1px solid var(--line); }
 .setrow.info { color: var(--mut2); }
