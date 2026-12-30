@@ -157,7 +157,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la dist
-          gh release create "${{ github.ref_name }}" dist/* \
+          # Le libellé affiché sur la page dit à quoi sert chaque fichier. Le nom ne change pas :
+          # la mise à jour automatique le cherche tel quel.
+          files=()
+          for f in dist/*; do
+            case "$f" in
+              *windows-x64-setup.exe) label="Windows : installateur" ;;
+              *windows-x64.exe) label="Windows : version portable, sans installation" ;;
+              *apple-silicon.dmg) label="macOS : Apple Silicon (M1 et suivants)" ;;
+              *intel.dmg) label="macOS : Intel" ;;
+              *.AppImage) label="Linux : AppImage, version portable" ;;
+              *.deb) label="Linux : Debian et Ubuntu (.deb)" ;;
+              *.pkg.tar.zst) label="Linux : Arch" ;;
+              *) label="" ;;
+            esac
+            files+=("$f${label:+#$label}")
+          done
+          gh release create "${{ github.ref_name }}" "${files[@]}" \
             --repo "${{ github.repository }}" \
             --title "Orbit ${{ github.ref_name }}" \
             --generate-notes
