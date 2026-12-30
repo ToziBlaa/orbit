@@ -25,7 +25,7 @@ Les launchers de chaque boutique ont leur propre interface, rarement pensée pou
 - **Toute la bibliothèque au même endroit** : jeux installés de Steam, Epic, Ubisoft Connect, GOG Galaxy, de l'app EA, de Heroic et de Lutris, et n'importe quel programme ajouté à la main (`.exe`, AppImage, `.app`, script).
 - **Manette, clavier ou souris** : navigation à la croix directionnelle ou au stick, raccourcis sur les boutons. Orbit s'ouvre dans une fenêtre ; un bouton (ou F11) passe en plein écran.
 - **Pas de lancement par erreur** : pour lancer un jeu, on maintient la validation une seconde, avec un halo qui part du centre de la jaquette.
-- **Mises à jour intégrées** : Orbit cherche les nouvelles versions et les installe au lancement suivant (désactivable).
+- **Mises à jour intégrées** : Orbit cherche les nouvelles versions à l'ouverture, puis les installe seul ou demande avant, au choix.
 - **Petits sons et animations discrets**, dont une courte animation du logo à l'ouverture, désactivables dans les réglages.
 - **Batterie** des portables (niveau, éclair pendant la charge), masquée sur un PC fixe.
 - **Raccourcis** listés dans les réglages ; les symboles de touches ne s'affichent qu'avec une manette.
@@ -91,7 +91,7 @@ Les versions précompilées sont sur la page [Releases](https://github.com/ToziB
 
 Les fichiers Windows ne sont pas signés : SmartScreen peut avertir au premier lancement (« Informations complémentaires », puis « Exécuter quand même »).
 
-Sous Windows et en AppImage, Orbit se met à jour seul : il cherche une nouvelle version au démarrage, la télécharge, vérifie son empreinte et l'installe au lancement suivant. Pour les autres formats il prévient et ouvre la page de téléchargement. Réglages : « Mises à jour automatiques » et « Rechercher des mises à jour ».
+Orbit cherche une nouvelle version à chaque ouverture. Sous Windows et en AppImage, avec les « Mises à jour automatiques », il la télécharge, vérifie son empreinte et redémarre dessus ; si la recherche dure plus que l'animation d'ouverture, une bannière propose de redémarrer, sinon l'installation se fait au lancement suivant. Sans les mises à jour automatiques, il demande : mettre à jour, plus tard, ou ne plus demander pour cette version. Pour les autres formats il ouvre la page de téléchargement. Réglages : « Mises à jour automatiques » et « Rechercher des mises à jour ».
 
 ### Compiler soi-même
 
@@ -125,7 +125,7 @@ src/
   steam.rs       lecture de Steam (registre, libraryfolders.vdf, appmanifest, temps de jeu)
   epic.rs        lecture d'Epic Games Launcher (journal des installations récent, manifestes classiques)
   stores.rs      Ubisoft Connect, GOG Galaxy et app EA (registre et dossiers Windows, en lecture seule)
-  updater.rs     mises à jour depuis les Releases GitHub (téléchargement vérifié, installation au lancement)
+  updater.rs     mises à jour depuis les Releases GitHub (téléchargement vérifié, installation au redémarrage)
   heroic.rs      Heroic Games Launcher : jeux Epic, GOG, Amazon et ajoutés à la main (JSON), lancement par lien heroic://
   lutris.rs      Lutris (Linux) : base SQLite lue en lecture seule, lancement par lien lutris:
   meta.rs        recherche par titre : Steam, GOG, Wikipédia, Wikidata, score de confiance

@@ -96,7 +96,7 @@ pub struct Settings {
     /// Version du format des réglages (sert à migrer les anciens fichiers)
     #[serde(default)]
     pub v: u8,
-    /// Cherche et télécharge les mises à jour au démarrage (installées au lancement suivant)
+    /// Vrai : la mise à jour trouvée à l'ouverture s'installe seule. Faux : Orbit demande.
     #[serde(default = "yes")]
     pub auto_update: bool,
     /// Petits sons dans l'interface
@@ -105,6 +105,9 @@ pub struct Settings {
     /// Animation du logo à l'ouverture
     #[serde(default = "yes")]
     pub splash: bool,
+    /// Version pour laquelle l'utilisateur a choisi « ne plus demander »
+    #[serde(default)]
+    pub skip_version: String,
 }
 
 /// 1 : plein écran par défaut ; 2 : fenêtré par défaut.
@@ -116,7 +119,7 @@ fn yes() -> bool {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { fullscreen: false, v: SETTINGS_VERSION, auto_update: true, sounds: true, splash: true }
+        Settings { fullscreen: false, v: SETTINGS_VERSION, auto_update: true, sounds: true, splash: true, skip_version: String::new() }
     }
 }
 

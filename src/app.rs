@@ -147,24 +147,31 @@ impl App {
     }
 
     pub fn set_auto_update(&self, on: bool) {
-        self.settings.lock().unwrap().auto_update = on;
+        {
+            let mut s = self.settings.lock().unwrap();
+            s.auto_update = on;
+            // Qui réactive les mises à jour les veut toutes, même celle qu'il avait écartée
+            if on {
+                s.skip_version.clear();
+            }
+        }
         self.save_settings();
     }
 
-    /// Au démarrage : si c'est activé, cherche une mise à jour quelques secondes après l'ouverture.
-    pub fn auto_update_once(self: &Arc<Self>) {
-        if self.update_started.swap(true, Ordering::SeqCst) || !self.settings().auto_update {
-            return;
-        }
-        let app = self.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(5));
-            app.check_updates(false);
-        });
+    pub fn set_skip_version(&self, version: &str) {
+        self.settings.lock().unwrap().skip_version = version.chars().take(32).collect();
+        self.save_settings();
     }
 
-    /// Cherche une mise à jour et, si Orbit sait se remplacer, la télécharge pour le prochain lancement.
-    /// `manual` : demandé par l'utilisateur, donc les erreurs sont affichées.
+    /// Au démarrage : cherche tout de suite une mise à jour, pendant que l'animation d'ouverture joue.
+    pub fn check_at_start(self: &Arc<Self>) {
+        if !self.update_started.swap(true, Ordering::SeqCst) {
+            self.check_updates(false);
+        }
+    }
+
+    /// Cherche une mise à jour. Elle n'est téléchargée que si les mises à jour automatiques sont activées
+    /// ou si l'utilisateur la demande (`manual`, qui affiche aussi les erreurs).
     pub fn check_updates(self: &Arc<Self>, manual: bool) {
         if self.update_checking.swap(true, Ordering::SeqCst) {
             return;
@@ -175,7 +182,10 @@ impl App {
             let mut info = match updater::check_remote() {
                 Ok(remote) => {
                     let mut info = remote.info.clone();
-                    if info.available && info.can_self_update {
+                    info.ready = previous.ready && previous.latest == info.latest;
+                    if info.available && info.can_self_update && !info.ready && (manual || app.settings().auto_update) {
+                        // L'interface sait qu'il y a une version avant la fin du téléchargement
+                        *app.update.lock().unwrap() = info.clone();
                         match updater::download(&remote) {
                             Ok(()) => info.ready = true,
                             Err(e) if manual => info.error = e,
@@ -185,7 +195,7 @@ impl App {
                     info
                 }
                 Err(e) => {
-                    let mut info = previous;
+                    let mut info = previous.clone();
                     if manual {
                         info.error = e;
                     }

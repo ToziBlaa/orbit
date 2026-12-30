@@ -6,16 +6,21 @@
   const FADE_MS = 350;
   let el = document.getElementById('splash');
   let timer = null;
+  // Résolue dès que le voile commence à partir (ou tout de suite s'il n'y en a pas)
+  let left = null;
+  const done = new Promise((r) => { left = r; });
 
   function remove() {
     if (el) el.remove();
     el = null;
     clearTimeout(timer);
+    left();
   }
   function leave() {
     if (!el || el.classList.contains('out')) return;
     el.classList.add('out');
     clearTimeout(timer);
+    left();
     timer = setTimeout(remove, FADE_MS);
   }
 
@@ -30,13 +35,22 @@
   window.Splash = {
     active: () => !!el && !el.classList.contains('out'),
     skip: leave,
+    // Garde le voile le temps d'installer une mise à jour, avec un mot d'explication
+    hold(text) {
+      if (!this.active()) return false;
+      el.querySelector('.note').textContent = text;
+      clearTimeout(timer);
+      timer = setTimeout(leave, 25000);
+      return true;
+    },
     start(enabled) {
-      if (!el) return;
-      if (!enabled || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { remove(); return; }
+      if (!el) return done;
+      if (!enabled || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { remove(); return done; }
       slide();
       el.classList.add('play');
       clearTimeout(timer);
       timer = setTimeout(leave, HOLD_MS);
+      return done;
     },
   };
 

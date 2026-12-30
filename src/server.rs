@@ -22,7 +22,7 @@ enum Resp {
 pub fn start(app: Arc<App>, port: u16) -> Result<String, String> {
     let server = Server::http(("127.0.0.1", port)).map_err(|e| e.to_string())?;
     let addr = server.server_addr().to_ip().ok_or("adresse introuvable")?;
-    app.auto_update_once();
+    app.check_at_start();
     let port = addr.port();
     std::thread::spawn(move || {
         for req in server.incoming_requests() {
@@ -344,6 +344,10 @@ fn route(app: &Arc<App>, method: &Method, path: &str, query: &str, body: &str) -
         }
         "/api/autoupdate" => {
             app.set_auto_update(b.get("on").and_then(|v| v.as_bool()).unwrap_or(true));
+            ok(json!({ "ok": true }))
+        }
+        "/api/update/skip" => {
+            app.set_skip_version(b.get("version").and_then(|v| v.as_str()).unwrap_or(""));
             ok(json!({ "ok": true }))
         }
         "/api/update/check" => {

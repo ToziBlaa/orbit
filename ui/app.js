@@ -2,6 +2,7 @@
 (function () {
   const $ = (s, r) => (r || document).querySelector(s);
   const dec = (s) => String(s || '').replace(/&(quot|amp|lt|gt|apos|nbsp|#x27|#\d+);/g, (m, e) => ({ quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: ' ', '#x27': "'" }[e] ?? String.fromCharCode(+e.slice(1))));
+  const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`; // curseur des réglages
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // Les symboles de boutons et la barre d'aide ne s'affichent qu'avec une manette ; les raccourcis clavier sont listés dans les Réglages
   const G = (a, s) => (Input.mode === 'pad' ? Input.glyph(a, s) : '');
@@ -405,7 +406,6 @@
   }
   function settingsHTML() {
     const u = S.update;
-    const sw = (on) => `<span class="sw ${on ? 'on' : ''}"></span>`;
     const display = [
       `<button class="setrow f" data-k="s:fs" data-autofocus data-act="fullscreen">Plein écran${sw(S.settings.fullscreen)}</button>`,
       `<button class="setrow f" data-k="s:sounds" data-act="sounds">Sons de l'interface${sw(S.settings.sounds)}</button>`,
@@ -449,6 +449,16 @@
   function modalHTML() {
     const m = S.modal;
     if (!m) return '';
+    if (m.type === 'update') {
+      const u = S.update;
+      const auto = S.settings.auto_update;
+      const head = `<div class="dlg upd"><span class="ico">${ICON_DL}</span><h2>Mise à jour disponible</h2>
+        <p class="vers"><span>${esc(u.current)}</span><i>→</i><b>${esc(u.latest)}</b></p>`;
+      if (m.busy) return `${head}<p class="wait">${u.ready ? 'Redémarrage…' : 'Téléchargement…'}</p><div class="prog"><i></i></div><button class="btn f" data-autofocus data-k="u:no" data-act="update-later">Installer au prochain lancement</button></div>`;
+      const toggle = u.can_self_update ? `<button class="setrow f" data-k="u:auto" data-act="autoupdate">Mises à jour automatiques${sw(auto)}</button>` : '';
+      const never = auto && u.can_self_update ? '' : '<button class="quiet f" data-k="u:skip" data-act="update-skip">Ne plus demander pour cette version</button>';
+      return `${head}<button class="btn primary f" data-autofocus data-k="u:yes" data-act="update-now">${u.can_self_update ? 'Mettre à jour' : 'Ouvrir la page de téléchargement'}</button><button class="btn f" data-k="u:no" data-act="update-later">Plus tard</button>${toggle}${never}</div>`;
+    }
     if (m.type === 'confirm') {
       return `<div class="dlg small"><h2>${esc(m.title)}</h2><p>${esc(m.text)}</p><div class="btnrow" style="margin-top:22px"><button class="btn f" data-autofocus data-k="m:no" data-act="m-no">${G('back', 28)}Annuler</button><button class="btn danger f" data-k="m:yes" data-act="m-yes">${G('confirm', 28)}Confirmer</button></div></div>`;
     }
@@ -480,8 +490,9 @@
     const scrolls = {};
     app.querySelectorAll('[data-scroll]').forEach((el) => { scrolls[el.dataset.scroll] = [el.scrollLeft, el.scrollTop]; });
     const shown = $('#toast.show'); // un message affiché ne disparaît pas quand l'écran se redessine
-    app.innerHTML = `${topHTML()}<main id="screen">${screenHTML()}</main>${footHTML()}<div id="modal" class="${S.modal ? 'show' : ''}">${modalHTML()}</div><div id="toast"></div>`;
+    app.innerHTML = `${topHTML()}${bannerHTML()}<main id="screen">${screenHTML()}</main>${footHTML()}<div id="modal" class="${S.modal ? (S.modal.seen ? 'show still' : 'show') : ''}">${modalHTML()}</div><div id="toast"></div>`;
     if (shown) $('#toast').replaceWith(shown);
+    if (S.modal) S.modal.seen = true;
     restoreHold();
     if (S._shown !== S.screen) { // on n'anime qu'un changement d'écran, pas chaque rafraîchissement
       S._shown = S.screen;
@@ -522,15 +533,10 @@
     if (!st) return;
     Sound.enabled = st.settings.sounds !== false;
     Object.assign(S, { games: st.games, scanning: st.scanning, enriching: st.enriching, update: st.update, update_checking: st.update_checking, settings: st.settings, steam_found: st.steam_found, epic_found: st.epic_found, ubisoft_found: st.ubisoft_found, gog_found: st.gog_found, ea_found: st.ea_found, heroic_found: st.heroic_found, lutris_found: st.lutris_found, igdb: st.igdb || S.igdb });
-    const announce = S.update.ready && !S.updateAnnounced;
     if (force || before !== signature()) {
       // On ne remplace pas ce que l'utilisateur est en train de taper
       const typing = document.activeElement && document.activeElement.tagName === 'INPUT';
       if (!typing) render({ keep: true });
-    }
-    if (announce) {
-      S.updateAnnounced = true;
-      toast(`La version ${S.update.latest} est prête : elle s'installera au prochain lancement`, 8000);
     }
   }
 
@@ -554,7 +560,7 @@
   }
   function back() {
     if (S.modal || S.screen !== 'home') Sound.play('back');
-    if (S.modal) { S.modal = null; render({ keep: true }); return; }
+    if (S.modal) { if (S.modal.type === 'update') closeUpdateDialog(); else { S.modal = null; render({ keep: true }); } return; }
     if (S.screen === 'detail') { S.screen = S.prev || 'home'; render({ fresh: true, focus: 'card:' + S.detail }); return; }
     if (S.screen === 'add' && S.add.step === 'detect') { S.add.step = 'browse'; render(); return; }
     if (S.screen === 'add' && S.add.parent !== null) { openParent(); return; }
@@ -740,6 +746,11 @@
       case 'update-check': S.update_checking = true; render({ keep: true }); api('/api/update/check', {}).then(() => pollUntilIdle()); break;
       case 'update-apply': api('/api/update/apply', {}).then((r) => { if (!r || !r.ok) toast("Impossible d'installer la mise à jour maintenant"); }); break;
       case 'update-open': api('/api/update/open', {}); break;
+      case 'update-now': installUpdate(); break;
+      case 'update-later': closeUpdateDialog(); break;
+      case 'update-skip': S.settings.skip_version = S.update.latest; api('/api/update/skip', { version: S.update.latest }); S.modal = null; render({ keep: true }); break;
+      case 'banner-go': if (S.update.can_self_update && !S.update.ready) openUpdateDialog(); else installUpdate(); break;
+      case 'banner-close': S.banner = false; render({ keep: true }); break;
     }
   });
   // Souris : survoler un élément le met en avant (comme le clavier), la molette fait défiler les rangées
@@ -908,18 +919,92 @@
   setInterval(() => { const c = $('#clock'); if (c) c.textContent = clock(); }, 20000);
   setInterval(pollBattery, 30000);
   window.addEventListener('focus', pollBattery);
+  // La recherche de mise à jour part à l'ouverture, pendant l'animation. Trouvée à temps : on l'installe
+  // (mises à jour automatiques) ou on demande après l'animation. Trop tard : une bannière le signale.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const installsAlone = () => S.settings.auto_update && S.update.can_self_update;
+  async function startupUpdate(splashDone) {
+    let over = false;
+    splashDone.then(() => { over = true; });
+    await sleep(0);
+    while (!over && S.update_checking && !(S.update.available && installsAlone())) {
+      await Promise.race([splashDone, sleep(200)]);
+      await refresh();
+    }
+    if (!over && S.update.available && installsAlone() && Splash.hold(`Mise à jour vers la version ${S.update.latest}…`)) {
+      while (!over && S.update_checking) { await sleep(300); await refresh(); }
+      if (!over && S.update.ready) {
+        const r = await api('/api/update/apply', {});
+        if (r && r.ok) return; // Orbit redémarre
+      }
+      Splash.skip();
+    }
+    const inTime = !S.update_checking;
+    await splashDone;
+    for (let i = 0; i < 600 && S.update_checking; i++) { await sleep(500); await refresh(); }
+    const u = S.update;
+    if (!u.available || S.update_checking) return;
+    if (!installsAlone() && u.latest === S.settings.skip_version) return;
+    // La question ne s'ouvre pas par-dessus ce que l'utilisateur a commencé à faire
+    if (!installsAlone() && inTime && !S.modal && !hold) { openUpdateDialog(); return; }
+    S.banner = true;
+    render({ keep: true });
+  }
+  function openUpdateDialog() {
+    S.banner = false;
+    S.modal = { type: 'update', busy: false };
+    render({ focus: 'u:yes' });
+  }
+  // « Plus tard », Retour : si l'utilisateur vient d'activer le curseur, la version se télécharge pour la prochaine fois
+  function closeUpdateDialog() {
+    S.modal = null;
+    if (installsAlone() && !S.update.ready) api('/api/update/check', {}).then(() => pollUntilIdle());
+    render({ keep: true });
+  }
+  async function installUpdate() {
+    const u = S.update;
+    if (!u.can_self_update) { api('/api/update/open', {}); S.modal = null; S.banner = false; render({ keep: true }); return; }
+    const m = S.modal && S.modal.type === 'update' ? S.modal : (S.modal = { type: 'update' });
+    if (m.busy) return;
+    m.busy = true; S.banner = false;
+    render({ focus: 'u:no' });
+    if (!S.update.ready) {
+      await api('/api/update/check', {});
+      do { await sleep(400); await refresh(); } while (S.modal === m && S.update_checking);
+    }
+    if (S.modal !== m) return; // fermée pendant le téléchargement : on ne redémarre pas sans prévenir
+    if (S.update.ready) {
+      const r = await api('/api/update/apply', {});
+      if (r && r.ok) return;
+    }
+    S.modal = null;
+    render({ keep: true });
+    toast(S.update.error || "Impossible d'installer la mise à jour maintenant", 6000);
+  }
+  const ICON_DL = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>';
+  function bannerHTML() {
+    if (!S.banner) return '';
+    const u = S.update;
+    const label = !u.can_self_update ? 'Télécharger' : u.ready ? 'Redémarrer' : 'Voir';
+    const seen = S.banner === 'seen'; // l'entrée ne se rejoue pas à chaque rafraîchissement
+    S.banner = 'seen';
+    return `<div id="banner" class="${seen ? '' : 'in'}" role="status"><span class="ico">${ICON_DL}</span>
+      <span class="txt"><b>${u.ready ? 'Mise à jour prête' : 'Mise à jour disponible'}</b><small>Orbit ${esc(u.latest)}</small></span>
+      <button class="btn primary f" data-k="b:go" data-act="banner-go">${label}</button>
+      <button class="bx f" data-k="b:x" data-act="banner-close" aria-label="Plus tard" title="Plus tard"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg></button></div>`;
+  }
+
   (async function init() {
     render();
     pollBattery();
     await refresh(true);
-    Splash.start(!location.hash && !!S.settings && S.settings.splash !== false);
+    const splashDone = Splash.start(!location.hash && !!S.settings && S.settings.splash !== false);
     await api('/api/scan', {});
     S.scanning = true;
     render({ keep: true });
     pollUntilIdle();
-    // La recherche de mise à jour ne part que quelques secondes après l'ouverture : on revient voir
-    setTimeout(pollUntilIdle, 6500);
     startFromHash();
+    startupUpdate(splashDone);
   })();
 
   // Ouvre directement un écran depuis l'adresse (#library, #detail, #settings, #add, #detect=chemin) :
